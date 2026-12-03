@@ -62,17 +62,17 @@ public class ListenerManager {
         ));
         addListener(new GuildEmojiListener(emojiRefreshDebouncer));
         addListener(new MessageXpListener(xpAwardService));
+        addListener(voiceXpScheduler);
     }
 
     public void registerListeners(JDA jda) {
         commandManager.registerCommands(jda);
-        voiceXpScheduler.start(jda);
-
         for (ListenerAdapter listenerAdapter : listener) {
             jda.addEventListener(listenerAdapter);
 
             logger.info("Listener {} enregistré !", listenerAdapter.getClass().getSimpleName());
         }
+        voiceXpScheduler.start(jda);
     }
 
     private void addListener(ListenerAdapter listenerAdapter) {

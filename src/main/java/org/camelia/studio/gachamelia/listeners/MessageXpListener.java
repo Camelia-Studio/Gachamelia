@@ -1,12 +1,41 @@
 package org.camelia.studio.gachamelia.listeners;
 
 import jakarta.annotation.Nonnull;
+import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.MessageType;
+import net.dv8tion.jda.api.events.channel.ChannelDeleteEvent;
+import net.dv8tion.jda.api.events.message.MessageBulkDeleteEvent;
+import net.dv8tion.jda.api.events.message.MessageDeleteEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
+import net.dv8tion.jda.api.events.session.SessionDisconnectEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.camelia.studio.gachamelia.services.XpAwardService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 public final class MessageXpListener extends ListenerAdapter {
+    private static final Logger logger = LoggerFactory.getLogger(MessageXpListener.class);
+    private static final Duration ACTIVITY_WINDOW = Duration.ofHours(168);
+    private static final Duration COOLDOWN = Duration.ofSeconds(20);
+    private static final int ACTIVITY_LIMIT = 286;
+    private static final Pattern TEXTLESS_MARKUP = Pattern.compile("<a?:[a-zA-Z0-9_]+:[0-9]+>|[0-9#*]\uFE0F?\u20E3");
+    private static final Pattern MEDIA_LINK = Pattern.compile(
+            "(?i)https?://(?:(?:[\\w-]+\\.)?(?:tenor\\.com|giphy\\.com)/\\S+|\\S+\\.(?:png|jpe?g|gif|webp|avif|mp4|webm|mov|mp3|wav|ogg)(?:[?#]\\S*)?)"
+    );
+
     private final XpAwardService awarder;
+    private final Map<Long, CompletableFuture<ChannelHistory>> channels = new ConcurrentHashMap<>();
 
     public MessageXpListener(XpAwardService awarder) {
         this.awarder = awarder;
@@ -14,15 +43,149 @@ public final class MessageXpListener extends ListenerAdapter {
 
     @Override
     public void onMessageReceived(@Nonnull MessageReceivedEvent event) {
-        if (!event.isFromGuild() || event.getAuthor().isBot()
-                || !awarder.allowedChannel(event.getGuild().getId(), "message", event.getChannel().getId())) {
+        if (!event.isFromGuild()) {
             return;
         }
-        var guild = event.getGuild();
+        var channelId = event.getChannel().getIdLong();
+        var settings = awarder.settings(event.getGuild().getId()).orElse(null);
+        if (settings == null || !settings.allows("message", event.getChannel().getId())
+                || !event.getGuild().getSelfMember().hasPermission(event.getGuildChannel(), Permission.MESSAGE_HISTORY)) {
+            channels.remove(channelId);
+            return;
+        }
+
+        var message = event.getMessage();
         var member = event.getMember();
-        if (member != null) {
-            String channelId = event.getChannel().getId();
-            Thread.startVirtualThread(() -> awarder.award(guild, member, "message", channelId));
+        var canEarnXp = member != null && isEligible(message, settings.excludedMessagePrefixes());
+        var work = channels.compute(channelId, (id, previous) -> {
+            if (previous == null && !canEarnXp) {
+                return null;
+            }
+            var history = previous == null ? CompletableFuture.<ChannelHistory>completedFuture(null) : previous;
+            return history.thenApplyAsync(current -> {
+                var state = current == null ? loadHistory(message) : current;
+                var reference = message.getMessageReference();
+                long replyTo = message.getType() == MessageType.INLINE_REPLY && reference != null
+                        ? reference.getMessageIdLong() : 0;
+                int activity = state.record(Entry.from(message), replyTo);
+                if (canEarnXp && activity >= 0) {
+                    String text = message.getContentRaw().strip();
+                    int length = text.codePointCount(0, text.length());
+                    Thread.startVirtualThread(() -> awarder.awardMessage(event.getGuild(), member, message.getChannelId(), length, activity));
+                }
+                return state;
+            }, Thread::startVirtualThread);
+        });
+        if (work != null) {
+            work.whenComplete((history, failure) -> {
+                if (failure != null && channels.remove(channelId, work)) {
+                    logger.warn("Impossible de lire l’historique XP du salon {}", channelId, failure);
+                }
+            });
+        }
+    }
+
+    @Override
+    public void onMessageDelete(@Nonnull MessageDeleteEvent event) {
+        channels.remove(event.getChannel().getIdLong());
+    }
+
+    @Override
+    public void onMessageBulkDelete(@Nonnull MessageBulkDeleteEvent event) {
+        channels.remove(event.getChannel().getIdLong());
+    }
+
+    @Override
+    public void onChannelDelete(@Nonnull ChannelDeleteEvent event) {
+        channels.remove(event.getChannel().getIdLong());
+    }
+
+    @Override
+    public void onSessionDisconnect(@Nonnull SessionDisconnectEvent event) {
+        channels.clear();
+    }
+
+    static boolean hasEligibleText(String content, List<String> excludedPrefixes) {
+        String text = content.strip();
+        if (text.startsWith("/") || excludedPrefixes.stream().anyMatch(text::startsWith)) {
+            return false;
+        }
+        String withoutMedia = MEDIA_LINK.matcher(TEXTLESS_MARKUP.matcher(text).replaceAll("")).replaceAll("");
+        return withoutMedia.codePoints().anyMatch(codePoint -> Character.isDigit(codePoint)
+                || (Character.isLetter(codePoint) && !Character.isEmoji(codePoint)));
+    }
+
+    private static boolean isEligible(Message message, List<String> excludedPrefixes) {
+        return !message.getAuthor().isBot() && !message.isWebhookMessage()
+                && (message.getType() == MessageType.DEFAULT || message.getType() == MessageType.INLINE_REPLY)
+                && message.getPoll() == null && hasEligibleText(message.getContentRaw(), excludedPrefixes);
+    }
+
+    private static ChannelHistory loadHistory(Message message) {
+        var history = new ChannelHistory();
+        Instant cutoff = message.getTimeCreated().toInstant().minus(ACTIVITY_WINDOW);
+        long before = message.getIdLong();
+        while (history.recent.size() < ACTIVITY_LIMIT) {
+            int limit = Math.min(100, ACTIVITY_LIMIT - history.recent.size());
+            var page = message.getChannel().getHistoryBefore(before, limit).complete().getRetrievedHistory();
+            for (Message previous : page) {
+                var entry = Entry.from(previous);
+                history.seed(entry);
+                if (entry.time().isBefore(cutoff)) {
+                    return history;
+                }
+            }
+            if (page.size() < limit) {
+                break;
+            }
+            before = page.getLast().getIdLong();
+        }
+        return history;
+    }
+
+    record Entry(long id, long author, boolean human, Instant time) {
+        static Entry from(Message message) {
+            return new Entry(message.getIdLong(), message.getAuthor().getIdLong(),
+                    !message.getAuthor().isBot() && !message.isWebhookMessage(), message.getTimeCreated().toInstant());
+        }
+    }
+
+    static final class ChannelHistory {
+        private final Deque<Entry> recent = new ArrayDeque<>();
+        private Entry last;
+        private Entry lastHuman;
+
+        void seed(Entry older) {
+            recent.addFirst(older);
+            if (last == null) {
+                last = older;
+            }
+            if (lastHuman == null && older.human()) {
+                lastHuman = older;
+            }
+        }
+
+        int record(Entry current, long replyTo) {
+            if (last != null && Long.compareUnsigned(current.id(), last.id()) <= 0) {
+                return -1;
+            }
+            boolean immediateReply = last != null && last.id() == replyTo;
+            boolean tooSoon = current.human() && lastHuman != null && lastHuman.author() == current.author()
+                    && current.time().isBefore(lastHuman.time().plus(COOLDOWN));
+            Instant cutoff = current.time().minus(ACTIVITY_WINDOW);
+            while (!recent.isEmpty() && recent.getFirst().time().isBefore(cutoff)) {
+                recent.removeFirst();
+            }
+            int activity = recent.size();
+            recent.addLast(current);
+            if (recent.size() > ACTIVITY_LIMIT) {
+                recent.removeFirst();
+            }
+            last = current;
+            if (current.human()) {
+                lastHuman = current;
+            }
+            return immediateReply || tooSoon ? -1 : activity;
         }
     }
 }
