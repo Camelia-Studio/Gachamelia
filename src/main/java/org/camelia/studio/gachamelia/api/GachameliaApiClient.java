@@ -45,7 +45,7 @@ public class GachameliaApiClient {
     }
 
     public CatalogueEnvelope getCatalogue(String guildId) {
-        return sendAuthorized("GET", "/discord-servers/" + encode(guildId) + "/catalogue", null, CatalogueEnvelope.class, true);
+        return sendAuthorized("GET", "/discord-servers/" + encode(guildId) + "/catalogue?message_xp_filters=1", null, CatalogueEnvelope.class, true);
     }
 
     public UserEnvelope ensureUser(String guildId, String userDiscordId) {

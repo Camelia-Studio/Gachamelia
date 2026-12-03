@@ -46,19 +46,9 @@ public final class XpAwardService {
         award(guild, member, request(member, "voice", channelId, null, null));
     }
 
-    static int donorTier(String roleName) {
-        return switch (roleName.strip()) {
-            case "Le Potionnier Amateur" -> 1;
-            case "Le Pixel Artiste Philanthrope" -> 2;
-            case "Le Joueur Engagé" -> 3;
-            case "Le Gardien de la Sagesse" -> 4;
-            default -> 0;
-        };
-    }
-
     private XpAwardRequest request(Member member, String source, String channelId, Integer length, Integer channelMessageCount) {
-        int donorTier = member.getRoles().stream().mapToInt(role -> donorTier(role.getName())).max().orElse(0);
-        return new XpAwardRequest(source, channelId, member.getTimeBoosted() != null, donorTier, length, channelMessageCount);
+        List<String> roleIds = member.getRoles().stream().map(Role::getId).toList();
+        return new XpAwardRequest(source, channelId, member.getTimeBoosted() != null, roleIds, length, channelMessageCount);
     }
 
     private void award(Guild guild, Member member, XpAwardRequest request) {

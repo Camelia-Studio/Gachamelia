@@ -7,6 +7,8 @@ import org.camelia.studio.gachamelia.api.dto.XpAwardEnvelope;
 import org.camelia.studio.gachamelia.api.dto.XpAwardRequest;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ProgressionContractTest {
@@ -39,18 +41,20 @@ class ProgressionContractTest {
 
     @Test
     void serializesOnlyTheFactsApplicableToTheAwardSource() {
-        var message = mapper.valueToTree(new XpAwardRequest("message", "123", true, 2, 100, 286));
+        var message = mapper.valueToTree(new XpAwardRequest("message", "123", true, List.of("987654321012345678", "123456789012345678"), 100, 286));
         assertThat(message.path("source").asText()).isEqualTo("message");
         assertThat(message.path("channel_id").asText()).isEqualTo("123");
         assertThat(message.path("boosting").asBoolean()).isTrue();
-        assertThat(message.path("donor_tier").asInt()).isEqualTo(2);
+        assertThat(message.path("role_ids").get(0).asText()).isEqualTo("987654321012345678");
+        assertThat(message.path("role_ids").get(1).asText()).isEqualTo("123456789012345678");
         assertThat(message.path("message_length").asInt()).isEqualTo(100);
         assertThat(message.path("channel_message_count").asInt()).isEqualTo(286);
 
-        var voice = mapper.valueToTree(new XpAwardRequest("voice", "456", false, 0, null, null));
+        var voice = mapper.valueToTree(new XpAwardRequest("voice", "456", false, List.of(), null, null));
         assertThat(voice.has("message_length")).isFalse();
         assertThat(voice.has("channel_message_count")).isFalse();
         assertThat(voice.has("boosting")).isTrue();
-        assertThat(voice.has("donor_tier")).isTrue();
+        assertThat(voice.path("role_ids").isArray()).isTrue();
+        assertThat(voice.path("role_ids").isEmpty()).isTrue();
     }
 }

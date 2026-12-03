@@ -31,6 +31,8 @@ Un serveur dont l'API retourne `validation.ready=false` reste connecté, mais le
 
 Pour l’XP texte, autoriser **Voir le salon** et **Voir les anciens messages** dans les salons configurés. Le bot consulte l’historique pour pondérer l’activité sur les 168 dernières heures et repérer le message précédent. Configurer les préfixes de commandes à exclure dans **Progression XP** du backoffice.
 
+La même page permet d’associer un bonus d’XP à chaque rôle Discord du serveur. L’API retient le bonus de rôle le plus élevé détenu par le membre et y ajoute son bonus Nitro.
+
 Déployer le backoffice et sa migration avant cette version du bot pour activer le calcul pondéré et le plafond journalier de 36 périodes vocales de cinq minutes.
 
 

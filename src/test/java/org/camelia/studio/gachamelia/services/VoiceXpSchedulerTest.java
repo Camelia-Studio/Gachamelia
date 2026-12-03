@@ -83,15 +83,6 @@ class VoiceXpSchedulerTest {
         }
     }
 
-    @Test
-    void recognizesTheFourDiscordDonorRoles() {
-        assertThat(XpAwardService.donorTier("Le Potionnier Amateur")).isEqualTo(1);
-        assertThat(XpAwardService.donorTier("Le Pixel Artiste Philanthrope")).isEqualTo(2);
-        assertThat(XpAwardService.donorTier("Le Joueur Engagé ")).isEqualTo(3);
-        assertThat(XpAwardService.donorTier("Le Gardien de la Sagesse")).isEqualTo(4);
-        assertThat(XpAwardService.donorTier("Donateur")).isZero();
-    }
-
     private Member member(long id, boolean bot, AtomicBoolean mute, Guild guild) {
         var user = proxy(User.class, name -> "isBot".equals(name) ? bot : null);
         var voice = proxy(GuildVoiceState.class, name -> switch (name) {
