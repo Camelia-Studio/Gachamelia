@@ -13,8 +13,13 @@ public record ApiProgressionSettings(
         @JsonProperty("voice_xp") int voiceXp,
         @JsonProperty("voice_interval_minutes") int voiceIntervalMinutes,
         @JsonProperty("message_channel_ids") List<String> messageChannelIds,
-        @JsonProperty("voice_channel_ids") List<String> voiceChannelIds
+        @JsonProperty("voice_channel_ids") List<String> voiceChannelIds,
+        @JsonProperty("excluded_message_prefixes") List<String> excludedMessagePrefixes
 ) {
+    public ApiProgressionSettings {
+        excludedMessagePrefixes = excludedMessagePrefixes == null ? List.of() : List.copyOf(excludedMessagePrefixes);
+    }
+
     public boolean configured() {
         return rankIds != null && rankIds.size() == 5 && rankIds.stream().allMatch(id -> id != null && id > 0)
                 && thresholds != null && thresholds.size() == 4 && constellationThreshold > 0

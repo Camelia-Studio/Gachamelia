@@ -6,7 +6,7 @@ import java.util.List;
 
 public record XpAwardEnvelope(Progression progression, ApiUser user) {
     public record Progression(
-            int gain,
+            long gain,
             @JsonProperty("rank_ups") List<Integer> rankUps,
             @JsonProperty("new_constellations") int newConstellations,
             int quarter

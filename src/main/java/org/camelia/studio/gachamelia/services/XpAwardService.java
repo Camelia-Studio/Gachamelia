@@ -6,12 +6,15 @@ import net.dv8tion.jda.api.entities.Role;
 import org.camelia.studio.gachamelia.api.BotApiService;
 import org.camelia.studio.gachamelia.api.dto.ApiUser;
 import org.camelia.studio.gachamelia.api.dto.ApiRank;
+import org.camelia.studio.gachamelia.api.dto.ApiProgressionSettings;
 import org.camelia.studio.gachamelia.api.dto.UserEnvelope;
 import org.camelia.studio.gachamelia.api.dto.XpAwardEnvelope;
+import org.camelia.studio.gachamelia.api.dto.XpAwardRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.Optional;
 
 public final class XpAwardService {
     private static final Logger logger = LoggerFactory.getLogger(XpAwardService.class);
@@ -23,51 +26,62 @@ public final class XpAwardService {
         this.coordinator = coordinator;
     }
 
-    public boolean configured(String guildId) {
+    public Optional<ApiProgressionSettings> settings(String guildId) {
         return coordinator.findReadyCatalogue(guildId)
                 .map(envelope -> envelope.catalogue().progression())
-                .filter(settings -> settings != null && settings.configured())
-                .isPresent();
-    }
-
-    public int voiceIntervalMinutes(String guildId) {
-        return coordinator.findReadyCatalogue(guildId)
-                .map(envelope -> envelope.catalogue().progression())
-                .filter(settings -> settings != null && settings.configured())
-                .map(settings -> settings.voiceIntervalMinutes())
-                .orElse(0);
+                .filter(ApiProgressionSettings::configured);
     }
 
     public boolean allowedChannel(String guildId, String source, String channelId) {
-        return coordinator.findReadyCatalogue(guildId)
-                .map(envelope -> envelope.catalogue().progression())
-                .filter(settings -> settings != null && settings.configured())
+        return settings(guildId)
                 .map(settings -> settings.allows(source, channelId))
                 .orElse(false);
     }
 
-    public boolean award(Guild guild, Member member, String source, String channelId) {
-        if (member.getUser().isBot() || !allowedChannel(guild.getId(), source, channelId)) {
-            return false;
+    public void awardMessage(Guild guild, Member member, String channelId, int length, int channelMessageCount) {
+        award(guild, member, request(member, "message", channelId, length, channelMessageCount));
+    }
+
+    public void awardVoice(Guild guild, Member member, String channelId) {
+        award(guild, member, request(member, "voice", channelId, null, null));
+    }
+
+    static int donorTier(String roleName) {
+        return switch (roleName.strip()) {
+            case "Le Potionnier Amateur" -> 1;
+            case "Le Pixel Artiste Philanthrope" -> 2;
+            case "Le Joueur Engagé" -> 3;
+            case "Le Gardien de la Sagesse" -> 4;
+            default -> 0;
+        };
+    }
+
+    private XpAwardRequest request(Member member, String source, String channelId, Integer length, Integer channelMessageCount) {
+        int donorTier = member.getRoles().stream().mapToInt(role -> donorTier(role.getName())).max().orElse(0);
+        return new XpAwardRequest(source, channelId, member.getTimeBoosted() != null, donorTier, length, channelMessageCount);
+    }
+
+    private void award(Guild guild, Member member, XpAwardRequest request) {
+        if (member.getUser().isBot() || !allowedChannel(guild.getId(), request.source(), request.channelId())) {
+            return;
         }
         try {
-            return coordinator.executeRuntime(guild, () -> {
+            coordinator.executeRuntime(guild, () -> {
                 UserEnvelope ensured = botApiService.ensureUser(guild.getId(), member.getId());
                 ApiUser before = ensured.user();
                 if (before == null || before.rank() == null || before.rank().staff()) {
-                    return false;
+                    return null;
                 }
-                XpAwardEnvelope awarded = botApiService.awardXp(guild.getId(), member.getId(), source, channelId);
+                XpAwardEnvelope awarded = botApiService.awardXp(guild.getId(), member.getId(), request);
                 ApiUser after = awarded.user();
                 if (after == null || after.rank() == null) {
-                    return false;
+                    return null;
                 }
                 synchronizeRankRole(guild, member, after.rank().discordId());
-                return true;
+                return null;
             });
         } catch (RuntimeException exception) {
-            logger.warn("Impossible d'attribuer l'XP {} au membre {} du serveur {}", source, member.getId(), guild.getId(), exception);
-            return false;
+            logger.warn("Impossible d'attribuer l'XP {} au membre {} du serveur {}", request.source(), member.getId(), guild.getId(), exception);
         }
     }
 
