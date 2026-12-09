@@ -41,7 +41,7 @@ class ProgressionContractTest {
 
     @Test
     void serializesOnlyTheFactsApplicableToTheAwardSource() {
-        var message = mapper.valueToTree(new XpAwardRequest("message", "123", true, List.of("987654321012345678", "123456789012345678"), 100, 286));
+        var message = mapper.valueToTree(new XpAwardRequest("message", "123", true, List.of("987654321012345678", "123456789012345678"), 100, 286, true));
         assertThat(message.path("source").asText()).isEqualTo("message");
         assertThat(message.path("channel_id").asText()).isEqualTo("123");
         assertThat(message.path("boosting").asBoolean()).isTrue();
@@ -49,9 +49,11 @@ class ProgressionContractTest {
         assertThat(message.path("role_ids").get(1).asText()).isEqualTo("123456789012345678");
         assertThat(message.path("message_length").asInt()).isEqualTo(100);
         assertThat(message.path("channel_message_count").asInt()).isEqualTo(286);
+        assertThat(message.path("mention_penalty").asBoolean()).isTrue();
 
-        var voice = mapper.valueToTree(new XpAwardRequest("voice", "456", false, List.of(), null, null));
+        var voice = mapper.valueToTree(new XpAwardRequest("voice", "456", false, List.of(), null, null, null));
         assertThat(voice.has("message_length")).isFalse();
+        assertThat(voice.has("mention_penalty")).isFalse();
         assertThat(voice.has("channel_message_count")).isFalse();
         assertThat(voice.has("boosting")).isTrue();
         assertThat(voice.path("role_ids").isArray()).isTrue();

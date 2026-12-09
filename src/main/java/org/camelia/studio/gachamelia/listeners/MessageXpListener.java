@@ -34,6 +34,9 @@ public final class MessageXpListener extends ListenerAdapter {
             "(?i)https?://(?:(?:[\\w-]+\\.)?(?:tenor\\.com|giphy\\.com)/\\S+|\\S+\\.(?:png|jpe?g|gif|webp|avif|mp4|webm|mov|mp3|wav|ogg)(?:[?#]\\S*)?)"
     );
 
+    private static final Pattern USER_MENTION = Pattern.compile("<@!?([0-9]+)>");
+    private static final Pattern ROLE_MENTION = Pattern.compile("<@&([0-9]+)>");
+
     private final XpAwardService awarder;
     private final Map<Long, CompletableFuture<ChannelHistory>> channels = new ConcurrentHashMap<>();
 
@@ -56,7 +59,9 @@ public final class MessageXpListener extends ListenerAdapter {
 
         var message = event.getMessage();
         var member = event.getMember();
-        var canEarnXp = member != null && isEligible(message, settings.excludedMessagePrefixes());
+        var penalty = mentionPenalty(message.getContentRaw(), message.getMentions().mentionsEveryone());
+        var canEarnXp = member != null && penalty != MentionPenalty.NO_XP
+                && isEligible(message, settings.excludedMessagePrefixes());
         var work = channels.compute(channelId, (id, previous) -> {
             if (previous == null && !canEarnXp) {
                 return null;
@@ -71,7 +76,8 @@ public final class MessageXpListener extends ListenerAdapter {
                 if (canEarnXp && activity >= 0) {
                     String text = message.getContentRaw().strip();
                     int length = text.codePointCount(0, text.length());
-                    Thread.startVirtualThread(() -> awarder.awardMessage(event.getGuild(), member, message.getChannelId(), length, activity));
+                    Thread.startVirtualThread(() -> awarder.awardMessage(event.getGuild(), member, message.getChannelId(), length, activity,
+                            penalty == MentionPenalty.REDUCED));
                 }
                 return state;
             }, Thread::startVirtualThread);
@@ -113,6 +119,17 @@ public final class MessageXpListener extends ListenerAdapter {
         String withoutMedia = MEDIA_LINK.matcher(TEXTLESS_MARKUP.matcher(text).replaceAll("")).replaceAll("");
         return withoutMedia.codePoints().anyMatch(codePoint -> Character.isDigit(codePoint)
                 || (Character.isLetter(codePoint) && !Character.isEmoji(codePoint)));
+    }
+
+    enum MentionPenalty { NONE, REDUCED, NO_XP }
+
+    static MentionPenalty mentionPenalty(String content, boolean mentionsEveryone) {
+        long users = USER_MENTION.matcher(content).results().map(match -> match.group(1)).distinct().count();
+        long roles = ROLE_MENTION.matcher(content).results().map(match -> match.group(1)).distinct().count();
+        if (mentionsEveryone || users >= 6 || roles >= 4) {
+            return MentionPenalty.NO_XP;
+        }
+        return users >= 3 || roles >= 2 ? MentionPenalty.REDUCED : MentionPenalty.NONE;
     }
 
     private static boolean isEligible(Message message, List<String> excludedPrefixes) {

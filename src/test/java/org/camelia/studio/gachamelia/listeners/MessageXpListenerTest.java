@@ -1,5 +1,6 @@
 package org.camelia.studio.gachamelia.listeners;
 
+import org.camelia.studio.gachamelia.listeners.MessageXpListener.MentionPenalty;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -59,6 +60,22 @@ class MessageXpListenerTest {
         assertThat(MessageXpListener.hasEligibleText("Bon retour ! 🎉", prefixes)).isTrue();
         assertThat(MessageXpListener.hasEligibleText("https://example.org/article", prefixes)).isTrue();
         assertThat(MessageXpListener.hasEligibleText("Avec un GIF https://media.tenor.com/abc.gif", prefixes)).isTrue();
+    }
+
+    @Test
+    void penalizesExcessiveMentions() {
+        assertThat(MessageXpListener.mentionPenalty("Salut <@1> et <@!2>", false)).isEqualTo(MentionPenalty.NONE);
+        assertThat(MessageXpListener.mentionPenalty("<@1> <@1> <@!1> <@2>", false)).isEqualTo(MentionPenalty.NONE);
+        assertThat(MessageXpListener.mentionPenalty("<@&7> bonjour", false)).isEqualTo(MentionPenalty.NONE);
+
+        assertThat(MessageXpListener.mentionPenalty("<@1> <@2> <@3>", false)).isEqualTo(MentionPenalty.REDUCED);
+        assertThat(MessageXpListener.mentionPenalty("<@1> <@2> <@3> <@4> <@!5>", false)).isEqualTo(MentionPenalty.REDUCED);
+        assertThat(MessageXpListener.mentionPenalty("<@&7> <@&8>", false)).isEqualTo(MentionPenalty.REDUCED);
+        assertThat(MessageXpListener.mentionPenalty("<@&7> <@&8> <@&9>", false)).isEqualTo(MentionPenalty.REDUCED);
+
+        assertThat(MessageXpListener.mentionPenalty("Coucou tout le monde", true)).isEqualTo(MentionPenalty.NO_XP);
+        assertThat(MessageXpListener.mentionPenalty("<@1> <@2> <@3> <@4> <@5> <@6>", false)).isEqualTo(MentionPenalty.NO_XP);
+        assertThat(MessageXpListener.mentionPenalty("<@&6> <@&7> <@&8> <@&9>", false)).isEqualTo(MentionPenalty.NO_XP);
     }
 
     private MessageXpListener.Entry entry(long id, long author, boolean human, long seconds) {
