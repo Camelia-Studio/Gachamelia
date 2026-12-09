@@ -26,6 +26,11 @@ public record ApiProgressionSettings(
                 && messageXp > 0 && voiceXp > 0 && voiceIntervalMinutes > 0;
     }
 
+    /** Vrai si le rang fait partie des cinq paliers : rang staff compris, s'il en est un. */
+    public boolean progresses(long rankId) {
+        return rankIds != null && rankIds.contains(rankId);
+    }
+
     public boolean allows(String source, String channelId) {
         List<String> ids = "message".equals(source) ? messageChannelIds : "voice".equals(source) ? voiceChannelIds : null;
         return ids != null && ids.contains(channelId);

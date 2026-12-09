@@ -64,7 +64,9 @@ public final class XpAwardService {
             coordinator.executeRuntime(guild, () -> {
                 UserEnvelope ensured = botApiService.ensureUser(guild.getId(), member.getId());
                 ApiUser before = ensured.user();
-                if (before == null || before.rank() == null || before.rank().staff()) {
+                // Le rang staff gagne de l'XP s'il est l'un des paliers ; un rang hors paliers n'en gagne pas.
+                if (before == null || before.rank() == null
+                        || settings(guild.getId()).filter(settings -> settings.progresses(before.rank().id())).isEmpty()) {
                     return null;
                 }
                 XpAwardEnvelope awarded = botApiService.awardXp(guild.getId(), member.getId(), request);
