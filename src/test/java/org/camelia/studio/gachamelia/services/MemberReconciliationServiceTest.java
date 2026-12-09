@@ -11,6 +11,7 @@ import org.camelia.studio.gachamelia.api.BotApiService;
 import org.camelia.studio.gachamelia.api.dto.ApiCatalogue;
 import org.camelia.studio.gachamelia.api.dto.ApiCatalogueValidation;
 import org.camelia.studio.gachamelia.api.dto.ApiDiscordServer;
+import org.camelia.studio.gachamelia.api.dto.ApiRank;
 import org.camelia.studio.gachamelia.api.dto.ApiServerSettings;
 import org.camelia.studio.gachamelia.api.dto.ApiUser;
 import org.camelia.studio.gachamelia.api.dto.CatalogueEnvelope;
@@ -404,6 +405,51 @@ class MemberReconciliationServiceTest {
         }
     }
 
+    @Test
+    void reconciliationRemovesRankRolesTheMemberNoLongerHolds() {
+        RecordingBotApiService api = new RecordingBotApiService();
+        GuildCatalogueCache cache = new GuildCatalogueCache();
+        cache.put("guild-1", new CatalogueEnvelope(
+                new ApiDiscordServer("guild-1", "Guild", null, new ApiServerSettings(null, null, "staff-role")),
+                new ApiCatalogueValidation(true, List.of(), List.of()),
+                new ApiCatalogue(
+                        List.of(
+                                new ApiRank(1L, "rank-role", "Rank", 0, null, false, List.of(), List.of()),
+                                new ApiRank(2L, "old-rank-role", "Old", 0, null, false, List.of(), List.of()),
+                                new ApiRank(3L, "staff-role", "Staff", 0, null, true, List.of(), List.of())
+                        ),
+                        List.of(), List.of(), List.of()
+                )
+        ));
+        ControlledMemberTask task = new ControlledMemberTask();
+        ManualExecutorService executor = new ManualExecutorService();
+        List<String> assignments = new ArrayList<>();
+        Role rankRole = role("rank-role");
+        Role oldRankRole = role("old-rank-role");
+        Role staffRole = role("staff-role");
+        Role unrelatedRole = role("unrelated");
+        Guild guild = guild(
+                "guild-1",
+                task,
+                Map.of(rankRole.getId(), rankRole, oldRankRole.getId(), oldRankRole, staffRole.getId(), staffRole, unrelatedRole.getId(), unrelatedRole),
+                assignments
+        );
+        MemberReconciliationService service = service(api, cache, false, executor, ignored -> { });
+
+        try {
+            service.request(guild);
+            task.succeed(List.of(
+                    member("stale", false, List.of(rankRole, oldRankRole, unrelatedRole)),
+                    member("clean", false, List.of(rankRole))
+            ));
+            executor.runAll();
+
+            assertThat(assignments).containsExactlyInAnyOrder("stale->rank-role", "stale-xold-rank-role");
+        } finally {
+            service.close();
+        }
+    }
+
     private static GuildCatalogueCache readyCache(String guildId, String staffRoleId) {
         GuildCatalogueCache cache = new GuildCatalogueCache();
         cache.put(guildId, readyEnvelope(staffRoleId));
@@ -455,6 +501,11 @@ class MemberReconciliationServiceTest {
                     case "addRoleToMember" -> auditableRestAction(() -> assignments.add(
                             ((Member) args[0]).getId() + "->" + ((Role) args[1]).getId()
                     ));
+                    case "modifyMemberRoles" -> auditableRestAction(() -> {
+                        String memberId = ((Member) args[0]).getId();
+                        ((java.util.Collection<?>) args[1]).forEach(role -> assignments.add(memberId + "->" + ((Role) role).getId()));
+                        ((java.util.Collection<?>) args[2]).forEach(role -> assignments.add(memberId + "-x" + ((Role) role).getId()));
+                    });
                     case "toString" -> "Guild[" + guildId + "]";
                     default -> defaultSnowflakeOrUnsupported(method.getName());
                 }

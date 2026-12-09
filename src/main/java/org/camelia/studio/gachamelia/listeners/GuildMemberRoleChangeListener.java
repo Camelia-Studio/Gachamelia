@@ -1,7 +1,6 @@
 package org.camelia.studio.gachamelia.listeners;
 
 import net.dv8tion.jda.api.entities.Member;
-import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.events.guild.member.GuildMemberRoleAddEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.camelia.studio.gachamelia.api.BotApiService;
@@ -9,6 +8,7 @@ import org.camelia.studio.gachamelia.api.dto.CatalogueEnvelope;
 import org.camelia.studio.gachamelia.api.dto.UserEnvelope;
 import org.camelia.studio.gachamelia.services.GuildNotReadyException;
 import org.camelia.studio.gachamelia.services.GuildRuntimeCoordinator;
+import org.camelia.studio.gachamelia.services.RankRoleSynchronizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -58,13 +58,15 @@ public class GuildMemberRoleChangeListener extends ListenerAdapter {
                 return;
             }
 
-            coordinator.findReadyCatalogue(event.getGuild().getId())
+            CatalogueEnvelope currentCatalogue = coordinator.findReadyCatalogue(event.getGuild().getId())
                     .orElseThrow(() -> new GuildNotReadyException(event.getGuild().getId()));
 
-            Role discordRole = event.getGuild().getRoleById(envelope.user().rank().discordId());
-            if (discordRole != null) {
-                event.getGuild().addRoleToMember(member, discordRole).queue();
-            }
+            RankRoleSynchronizer.synchronize(
+                    event.getGuild(),
+                    member,
+                    envelope.user().rank().discordId(),
+                    currentCatalogue
+            );
         } catch (RuntimeException exception) {
             logger.warn(
                     "Impossible de traiter l'ajout de roles pour le membre {} sur le serveur {} ({})",

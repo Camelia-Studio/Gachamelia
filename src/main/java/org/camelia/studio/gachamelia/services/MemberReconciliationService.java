@@ -237,7 +237,7 @@ public class MemberReconciliationService implements AutoCloseable {
             UserEnvelope envelope = staffMember
                     ? botApiService.ensureStaffUser(guildId, member.getId())
                     : botApiService.ensureUser(guildId, member.getId());
-            addRankRole(guild, member, envelope);
+            synchronizeRankRole(guild, member, envelope);
         } finally {
             state.apiCallLock.readLock().unlock();
             closeLock.readLock().unlock();
@@ -253,7 +253,7 @@ public class MemberReconciliationService implements AutoCloseable {
         return staffRole != null && member.getRoles().contains(staffRole);
     }
 
-    private void addRankRole(Guild guild, Member member, UserEnvelope envelope) {
+    private void synchronizeRankRole(Guild guild, Member member, UserEnvelope envelope) {
         ApiUser user = envelope != null ? envelope.user() : null;
         if (user == null || user.rank() == null) {
             throw new ApiException(
@@ -262,11 +262,12 @@ public class MemberReconciliationService implements AutoCloseable {
                     "Missing user rank for guild %s and member %s".formatted(guild.getId(), member.getId())
             );
         }
-        String rankRoleId = user.rank().discordId();
-        Role rankRole = rankRoleId != null ? guild.getRoleById(rankRoleId) : null;
-        if (rankRole != null) {
-            guild.addRoleToMember(member, rankRole).queue();
-        }
+        RankRoleSynchronizer.synchronize(
+                guild,
+                member,
+                user.rank().discordId(),
+                catalogueCache.findReady(guild.getId()).orElse(null)
+        );
     }
 
     private void finishMember(Guild guild, ReconciliationState state, ReconciliationRun run) {
