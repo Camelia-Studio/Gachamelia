@@ -6,6 +6,7 @@ import org.camelia.studio.gachamelia.api.dto.CatalogueEnvelope;
 import org.camelia.studio.gachamelia.api.dto.DiscordServerEnvelope;
 import org.camelia.studio.gachamelia.api.dto.DiscordServerUpsertRequest;
 import org.camelia.studio.gachamelia.api.dto.EmojiSnapshotResponse;
+import org.camelia.studio.gachamelia.api.dto.ProgressionRecordsEnvelope;
 import org.camelia.studio.gachamelia.api.dto.UserEnvelope;
 import org.camelia.studio.gachamelia.api.dto.XpAwardEnvelope;
 import org.camelia.studio.gachamelia.api.dto.XpAwardRequest;
@@ -56,6 +57,14 @@ public class BotApiService {
 
     public XpAwardEnvelope awardXp(String guildId, String userDiscordId, XpAwardRequest request) {
         return apiClient.awardXp(guildId, userDiscordId, request);
+    }
+
+    public ProgressionRecordsEnvelope loadProgressionRecords(String guildId) {
+        return apiClient.getProgressionRecords(guildId);
+    }
+
+    public String progressionRecordsPageUrl(String guildId) {
+        return apiClient.progressionRecordsPageUrl(guildId);
     }
 
     private CatalogueEnvelope normalizeCatalogue(String guildId, CatalogueEnvelope envelope) {

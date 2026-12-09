@@ -46,6 +46,8 @@ import org.camelia.studio.gachamelia.api.dto.ApiUserStat;
 import org.camelia.studio.gachamelia.api.dto.CatalogueEnvelope;
 import org.camelia.studio.gachamelia.api.dto.UserEnvelope;
 import org.camelia.studio.gachamelia.commands.personnage.FichePersoCommand;
+import org.camelia.studio.gachamelia.commands.personnage.HautsFaitsCommand;
+import org.camelia.studio.gachamelia.api.dto.ProgressionRecordsEnvelope;
 import org.camelia.studio.gachamelia.listeners.GuildEmojiListener;
 import org.camelia.studio.gachamelia.listeners.GuildMemberJoinListener;
 import org.camelia.studio.gachamelia.listeners.GuildMemberLeaveListener;
@@ -92,7 +94,55 @@ class RuntimeListenersAndCommandsTest {
         assertThat(registeredCommands).hasSize(1);
         assertThat(registeredCommands.getFirst())
                 .extracting(CommandData::getName)
-                .containsExactly("ficheperso", "ping");
+                .containsExactly("ficheperso", "hautsfaits", "ping");
+    }
+
+    @Test
+    void hautsFaitsPostsTheServerBoardWithALinkToTheBackofficePage() {
+        RecordingBotApiService botApiService = new RecordingBotApiService(sampleUserEnvelope());
+        botApiService.records = new ProgressionRecordsEnvelope(Map.of(
+                "total_xp", List.of(
+                        new ProgressionRecordsEnvelope.Entry(1, 18250, "7", "Astrée", "2026-12-08T21:30:00+01:00"),
+                        new ProgressionRecordsEnvelope.Entry(2, 9000, "42", null, "2026-12-09T10:00:00+01:00")
+                ),
+                "rank_1_to_2", List.of(new ProgressionRecordsEnvelope.Entry(1, 93780, "8", "Lys", "2026-12-07T08:00:00+01:00"))
+        ));
+        HautsFaitsCommand command = new HautsFaitsCommand(botApiService);
+
+        CapturedMessages capturedMessages = new CapturedMessages();
+        Guild guild = guild("guild-1", "Gachamélia", "icon", Map.of(), Map.of(), capturedMessages, null);
+        Member member = member("user-1", "Melaine", guild, List.of());
+
+        command.execute(slashCommandEvent("hautsfaits", guild, member, null, capturedMessages));
+
+        assertThat(botApiService.lastRecordsGuildId).isEqualTo("guild-1");
+        assertThat(capturedMessages.sentEmbeds).hasSize(1);
+        MessageEmbed embed = capturedMessages.sentEmbeds.getFirst();
+        assertThat(embed.getTitle()).isEqualTo("Hauts-faits de Gachamélia");
+        assertThat(embed.getUrl()).isEqualTo("https://example.test/gachamelia/app/serveurs/guild-1/hauts-faits");
+        assertThat(embed.getFields()).hasSize(12);
+        assertThat(embed.getFields().getFirst().getValue())
+                .contains("🥇 **Astrée** — 18 250")
+                .contains("*(08/12/26)*")
+                .contains("🥈 <@42> — 9 000");
+        assertThat(embed.getFields().get(3).getName()).isEqualTo("1★ → 2★");
+        assertThat(embed.getFields().get(3).getValue()).contains("🥇 **Lys** — 1 j 2 h");
+        assertThat(embed.getFields().getLast().getValue()).isEqualTo("—");
+        assertThat(capturedMessages.editedOriginalMessages).containsExactly("Tableau des hauts-faits du serveur");
+    }
+
+    @Test
+    void hautsFaitsEditsOriginalWhenApiFails() {
+        RecordingBotApiService botApiService = new RecordingBotApiService(sampleUserEnvelope());
+        botApiService.recordsFailure = new ApiException(404, "server_not_found", "boom");
+        CapturedMessages capturedMessages = new CapturedMessages();
+        Guild guild = guild("guild-1", "Gachamélia", "icon", Map.of(), Map.of(), capturedMessages, null);
+        Member member = member("user-1", "Melaine", guild, List.of());
+
+        new HautsFaitsCommand(botApiService).execute(slashCommandEvent("hautsfaits", guild, member, null, capturedMessages));
+
+        assertThat(capturedMessages.sentEmbeds).isEmpty();
+        assertThat(capturedMessages.editedOriginalMessages).containsExactly("Les hauts-faits n'ont pas pu être chargés");
     }
 
     @Test
@@ -566,6 +616,7 @@ class RuntimeListenersAndCommandsTest {
                     case "getId" -> id;
                     case "getName" -> name;
                     case "getIconId" -> iconId;
+                    case "getIconUrl" -> iconId == null ? null : "https://cdn.test/icons/" + iconId + ".png";
                     case "getRoleById" -> roles.get(String.valueOf(args[0]));
                     case "getTextChannelById" -> channels.get(String.valueOf(args[0]));
                     case "addRoleToMember" -> auditableRestAction(() -> capturedMessages.roleAssignments.add(((Member) args[0]).getId() + "->" + ((Role) args[1]).getId()));
@@ -820,10 +871,27 @@ class RuntimeListenersAndCommandsTest {
         private String lastEnsureUserId;
         private RuntimeException ensureUserFailure;
         private RuntimeException ensureStaffUserFailure;
+        private ProgressionRecordsEnvelope records = new ProgressionRecordsEnvelope(null);
+        private RuntimeException recordsFailure;
+        private String lastRecordsGuildId;
 
         private RecordingBotApiService(UserEnvelope envelope) {
             super(null, null);
             this.envelope = envelope;
+        }
+
+        @Override
+        public ProgressionRecordsEnvelope loadProgressionRecords(String guildId) {
+            if (recordsFailure != null) {
+                throw recordsFailure;
+            }
+            lastRecordsGuildId = guildId;
+            return records;
+        }
+
+        @Override
+        public String progressionRecordsPageUrl(String guildId) {
+            return "https://example.test/gachamelia/app/serveurs/" + guildId + "/hauts-faits";
         }
 
         @Override
