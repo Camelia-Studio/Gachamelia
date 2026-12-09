@@ -13,6 +13,7 @@ public record XpAwardRequest(
         @JsonProperty("role_ids") List<String> roleIds,
         @JsonProperty("message_length") Integer messageLength,
         @JsonProperty("channel_message_count") Integer channelMessageCount,
-        @JsonProperty("mention_penalty") Boolean mentionPenalty
+        @JsonProperty("mention_penalty") Boolean mentionPenalty,
+        @JsonProperty("display_name") String displayName
 ) {
 }
