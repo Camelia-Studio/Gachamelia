@@ -5,7 +5,6 @@ import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Role;
 import org.camelia.studio.gachamelia.api.BotApiService;
 import org.camelia.studio.gachamelia.api.dto.ApiUser;
-import org.camelia.studio.gachamelia.api.dto.ApiRank;
 import org.camelia.studio.gachamelia.api.dto.ApiProgressionSettings;
 import org.camelia.studio.gachamelia.api.dto.UserEnvelope;
 import org.camelia.studio.gachamelia.api.dto.XpAwardEnvelope;
@@ -76,26 +75,7 @@ public final class XpAwardService {
     }
 
     private void synchronizeRankRole(Guild guild, Member member, String desiredDiscordRoleId) {
-        Role desired = guild.getRoleById(desiredDiscordRoleId);
-        if (desired == null) {
-            return;
-        }
-        var envelope = coordinator.findReadyCatalogue(guild.getId()).orElse(null);
-        if (envelope == null || envelope.catalogue().progression() == null) {
-            return;
-        }
-        var progressionIds = envelope.catalogue().progression().rankIds();
-        List<Role> removals = envelope.catalogue().ranks().stream()
-                .filter(rank -> progressionIds.contains(rank.id()) && !rank.discordId().equals(desiredDiscordRoleId))
-                .map(ApiRank::discordId)
-                .map(guild::getRoleById)
-                .filter(role -> role != null && member.getRoles().contains(role))
-                .toList();
-        if (!member.getRoles().contains(desired) || !removals.isEmpty()) {
-            guild.modifyMemberRoles(member, List.of(desired), removals).queue(
-                    ignored -> {},
-                    exception -> logger.warn("Impossible de synchroniser le rang Discord du membre {} sur {}", member.getId(), guild.getId(), exception)
-            );
-        }
+        coordinator.findReadyCatalogue(guild.getId())
+                .ifPresent(envelope -> RankRoleSynchronizer.synchronize(guild, member, desiredDiscordRoleId, envelope));
     }
 }
