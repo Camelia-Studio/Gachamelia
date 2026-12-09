@@ -8,6 +8,7 @@ import org.camelia.studio.gachamelia.api.dto.DiscordServerUpsertRequest;
 import org.camelia.studio.gachamelia.api.dto.EmojiSnapshotRequest;
 import org.camelia.studio.gachamelia.api.dto.EmojiSnapshotResponse;
 import org.camelia.studio.gachamelia.api.dto.EnsureUserRequest;
+import org.camelia.studio.gachamelia.api.dto.ProgressionRecordsEnvelope;
 import org.camelia.studio.gachamelia.api.dto.UserEnvelope;
 import org.camelia.studio.gachamelia.api.dto.XpAwardEnvelope;
 import org.camelia.studio.gachamelia.api.dto.XpAwardRequest;
@@ -58,6 +59,15 @@ public class GachameliaApiClient {
 
     public XpAwardEnvelope awardXp(String guildId, String userDiscordId, XpAwardRequest request) {
         return sendAuthorized("POST", userPath(guildId, userDiscordId) + "/xp", request, XpAwardEnvelope.class, true);
+    }
+
+    public ProgressionRecordsEnvelope getProgressionRecords(String guildId) {
+        return sendAuthorized("GET", "/discord-servers/" + encode(guildId) + "/progression-records", null, ProgressionRecordsEnvelope.class, true);
+    }
+
+    /** Adresse de la page des hauts-faits du serveur dans le backoffice. */
+    public String progressionRecordsPageUrl(String guildId) {
+        return configuration.baseUrl() + "/app/serveurs/" + encode(guildId) + "/hauts-faits";
     }
 
     private String userPath(String guildId, String userDiscordId) {

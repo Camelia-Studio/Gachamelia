@@ -6,6 +6,7 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import org.camelia.studio.gachamelia.api.BotApiService;
 import org.camelia.studio.gachamelia.commands.personnage.FichePersoCommand;
+import org.camelia.studio.gachamelia.commands.personnage.HautsFaitsCommand;
 import org.camelia.studio.gachamelia.commands.utils.PingCommand;
 import org.camelia.studio.gachamelia.interfaces.ISlashCommand;
 import org.camelia.studio.gachamelia.services.GuildRuntimeCoordinator;
@@ -21,6 +22,7 @@ public class CommandManager {
     public CommandManager(BotApiService botApiService, GuildRuntimeCoordinator coordinator) {
         slashCommands = List.of(
                 new FichePersoCommand(botApiService, coordinator),
+                new HautsFaitsCommand(botApiService),
                 new PingCommand()
         );
     }
