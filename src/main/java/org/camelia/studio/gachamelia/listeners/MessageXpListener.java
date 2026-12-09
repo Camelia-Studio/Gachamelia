@@ -4,6 +4,8 @@ import jakarta.annotation.Nonnull;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.MessageType;
+import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel;
+import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.channel.ChannelDeleteEvent;
 import net.dv8tion.jda.api.events.message.MessageBulkDeleteEvent;
 import net.dv8tion.jda.api.events.message.MessageDeleteEvent;
@@ -51,7 +53,8 @@ public final class MessageXpListener extends ListenerAdapter {
         }
         var channelId = event.getChannel().getIdLong();
         var settings = awarder.settings(event.getGuild().getId()).orElse(null);
-        if (settings == null || !settings.allows("message", event.getChannel().getId())
+        var xpChannelId = xpChannelId(event.getChannel());
+        if (settings == null || !settings.allows("message", xpChannelId)
                 || !event.getGuild().getSelfMember().hasPermission(event.getGuildChannel(), Permission.MESSAGE_HISTORY)) {
             channels.remove(channelId);
             return;
@@ -76,7 +79,7 @@ public final class MessageXpListener extends ListenerAdapter {
                 if (canEarnXp && activity >= 0) {
                     String text = message.getContentRaw().strip();
                     int length = text.codePointCount(0, text.length());
-                    Thread.startVirtualThread(() -> awarder.awardMessage(event.getGuild(), member, message.getChannelId(), length, activity,
+                    Thread.startVirtualThread(() -> awarder.awardMessage(event.getGuild(), member, xpChannelId, length, activity,
                             penalty == MentionPenalty.REDUCED));
                 }
                 return state;
@@ -109,6 +112,14 @@ public final class MessageXpListener extends ListenerAdapter {
     @Override
     public void onSessionDisconnect(@Nonnull SessionDisconnectEvent event) {
         channels.clear();
+    }
+
+    /** Un fil (de salon ou de forum) hérite de l’autorisation de son salon parent. */
+    static String xpChannelId(MessageChannel channel) {
+        if (channel instanceof ThreadChannel thread) {
+            return String.valueOf(thread.getParentChannel().getIdLong());
+        }
+        return channel.getId();
     }
 
     static boolean hasEligibleText(String content, List<String> excludedPrefixes) {
