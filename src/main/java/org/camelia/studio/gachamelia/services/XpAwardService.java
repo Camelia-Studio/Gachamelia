@@ -38,17 +38,17 @@ public final class XpAwardService {
                 .orElse(false);
     }
 
-    public void awardMessage(Guild guild, Member member, String channelId, int length, int channelMessageCount) {
-        award(guild, member, request(member, "message", channelId, length, channelMessageCount));
+    public void awardMessage(Guild guild, Member member, String channelId, int length, int channelMessageCount, boolean mentionPenalty) {
+        award(guild, member, request(member, "message", channelId, length, channelMessageCount, mentionPenalty));
     }
 
     public void awardVoice(Guild guild, Member member, String channelId) {
-        award(guild, member, request(member, "voice", channelId, null, null));
+        award(guild, member, request(member, "voice", channelId, null, null, null));
     }
 
-    private XpAwardRequest request(Member member, String source, String channelId, Integer length, Integer channelMessageCount) {
+    private XpAwardRequest request(Member member, String source, String channelId, Integer length, Integer channelMessageCount, Boolean mentionPenalty) {
         List<String> roleIds = member.getRoles().stream().map(Role::getId).toList();
-        return new XpAwardRequest(source, channelId, member.getTimeBoosted() != null, roleIds, length, channelMessageCount);
+        return new XpAwardRequest(source, channelId, member.getTimeBoosted() != null, roleIds, length, channelMessageCount, mentionPenalty);
     }
 
     private void award(Guild guild, Member member, XpAwardRequest request) {
