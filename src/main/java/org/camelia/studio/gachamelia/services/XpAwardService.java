@@ -47,7 +47,13 @@ public final class XpAwardService {
 
     private XpAwardRequest request(Member member, String source, String channelId, Integer length, Integer channelMessageCount, Boolean mentionPenalty) {
         List<String> roleIds = member.getRoles().stream().map(Role::getId).toList();
-        return new XpAwardRequest(source, channelId, member.getTimeBoosted() != null, roleIds, length, channelMessageCount, mentionPenalty);
+        return new XpAwardRequest(source, channelId, member.getTimeBoosted() != null, roleIds, length, channelMessageCount, mentionPenalty, displayName(member.getEffectiveName()));
+    }
+
+    /** Pseudo conservé par l'API avec les hauts-faits ; null s'il est vide ou trop long. */
+    static String displayName(String effectiveName) {
+        String name = effectiveName == null ? "" : effectiveName.strip();
+        return name.isEmpty() || name.codePointCount(0, name.length()) > 100 ? null : name;
     }
 
     private void award(Guild guild, Member member, XpAwardRequest request) {
