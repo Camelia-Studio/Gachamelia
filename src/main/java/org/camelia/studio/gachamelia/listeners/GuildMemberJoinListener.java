@@ -3,6 +3,7 @@ package org.camelia.studio.gachamelia.listeners;
 import jakarta.annotation.Nonnull;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.guild.member.GuildMemberJoinEvent;
@@ -14,11 +15,13 @@ import org.camelia.studio.gachamelia.api.dto.UserEnvelope;
 import org.camelia.studio.gachamelia.services.CatalogueMessageService;
 import org.camelia.studio.gachamelia.services.GuildNotReadyException;
 import org.camelia.studio.gachamelia.services.GuildRuntimeCoordinator;
+import org.camelia.studio.gachamelia.services.QuickLeaveTracker;
 import org.camelia.studio.gachamelia.utils.EmbedUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.awt.Color;
+import java.util.Optional;
 
 public class GuildMemberJoinListener extends ListenerAdapter {
     private static final Logger logger = LoggerFactory.getLogger(GuildMemberJoinListener.class);
@@ -26,6 +29,7 @@ public class GuildMemberJoinListener extends ListenerAdapter {
     private final GuildRuntimeCoordinator coordinator;
     private final CatalogueMessageService messageService;
     private final boolean syncBotMembers;
+    private final QuickLeaveTracker quickLeaveTracker;
 
     public GuildMemberJoinListener(
             BotApiService botApiService,
@@ -41,10 +45,21 @@ public class GuildMemberJoinListener extends ListenerAdapter {
             CatalogueMessageService messageService,
             boolean syncBotMembers
     ) {
+        this(botApiService, coordinator, messageService, syncBotMembers, new QuickLeaveTracker());
+    }
+
+    public GuildMemberJoinListener(
+            BotApiService botApiService,
+            GuildRuntimeCoordinator coordinator,
+            CatalogueMessageService messageService,
+            boolean syncBotMembers,
+            QuickLeaveTracker quickLeaveTracker
+    ) {
         this.botApiService = botApiService;
         this.coordinator = coordinator;
         this.messageService = messageService;
         this.syncBotMembers = syncBotMembers;
+        this.quickLeaveTracker = quickLeaveTracker;
     }
 
     @Override
@@ -53,9 +68,14 @@ public class GuildMemberJoinListener extends ListenerAdapter {
         if (!syncBotMembers && member.getUser().isBot()) {
             return;
         }
-        if (coordinator.findReadyCatalogue(event.getGuild().getId()).isEmpty()) {
+        Optional<CatalogueEnvelope> readyCatalogue = coordinator.findReadyCatalogue(event.getGuild().getId());
+        if (readyCatalogue.isEmpty()) {
             return;
         }
+        // Enregistrée avant l'appel API pour qu'un départ immédiat soit bien vu comme rapide.
+        QuickLeaveTracker.Arrival arrival = QuickLeaveTracker.delayFor(readyCatalogue.get())
+                .map(delay -> quickLeaveTracker.recordArrival(event.getGuild().getId(), member.getId(), delay))
+                .orElse(null);
         try {
             UserEnvelope envelope = coordinator.executeRuntime(
                     event.getGuild(),
@@ -113,7 +133,13 @@ public class GuildMemberJoinListener extends ListenerAdapter {
                     .setThumbnail(member.getUser().getEffectiveAvatarUrl())
                     .setTimestamp(event.getMember().getTimeJoined())
                     .setColor(color);
-            channel.sendMessageEmbeds(embedBuilder.build()).queue();
+            MessageEmbed embed = embedBuilder.build();
+            Runnable welcome = () -> channel.sendMessageEmbeds(embed).queue();
+            if (arrival == null) {
+                welcome.run();
+            } else {
+                arrival.deliverWelcome(welcome);
+            }
         } catch (RuntimeException exception) {
             logger.warn(
                     "Impossible de traiter l'arrivee du membre {} sur le serveur {} ({})",
