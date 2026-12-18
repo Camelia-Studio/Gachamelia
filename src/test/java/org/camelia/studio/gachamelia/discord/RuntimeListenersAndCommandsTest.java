@@ -57,14 +57,18 @@ import org.camelia.studio.gachamelia.services.CatalogueMessageService;
 import org.camelia.studio.gachamelia.services.GuildCatalogueCache;
 import org.camelia.studio.gachamelia.services.GuildEmojiRefreshDebouncer;
 import org.camelia.studio.gachamelia.services.GuildRuntimeCoordinator;
+import org.camelia.studio.gachamelia.services.ManualScheduledExecutor;
+import org.camelia.studio.gachamelia.services.QuickLeaveTracker;
 import org.camelia.studio.gachamelia.utils.RuntimeConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.awt.Color;
 import java.lang.reflect.Proxy;
+import java.time.Clock;
 import java.time.Duration;
-import java.time.OffsetDateTime;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -79,6 +83,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 class RuntimeListenersAndCommandsTest {
+    private static final Instant MEMBER_JOINED_AT = Instant.parse("2026-07-07T10:15:30Z");
+    private static final Instant LONG_AFTER_JOIN = MEMBER_JOINED_AT.plus(Duration.ofDays(30));
+
     @Test
     void commandManagerRegistersGlobalCommands() {
         List<Collection<? extends CommandData>> registeredCommands = new ArrayList<>();
@@ -482,6 +489,97 @@ class RuntimeListenersAndCommandsTest {
     }
 
     @Test
+    void quickLeaveFilterSilencesWelcomeAndByeForMembersLeavingWithinTheDelay() {
+        RecordingBotApiService botApiService = new RecordingBotApiService(sampleUserEnvelope());
+        CatalogueMessageService messageService = new FixedCatalogueMessageService(Optional.of("Bienvenue %username%."));
+        RecordingGuildRuntimeCoordinator coordinator = coordinatorWith(quickLeaveCatalogue(true));
+        ManualScheduledExecutor scheduler = new ManualScheduledExecutor();
+        QuickLeaveTracker tracker = new QuickLeaveTracker(scheduler);
+        GuildMemberJoinListener joinListener = new GuildMemberJoinListener(botApiService, coordinator, messageService, false, tracker);
+        GuildMemberLeaveListener leaveListener = new GuildMemberLeaveListener(botApiService, coordinator, messageService, false, tracker, Clock.fixed(LONG_AFTER_JOIN, ZoneOffset.UTC));
+
+        CapturedMessages capturedMessages = new CapturedMessages();
+        Role rankRole = role("99", "Novice", Color.PINK);
+        Guild guild = guild("guild-1", "Gachamélia", "icon", Map.of("99", rankRole), Map.of("10", textChannel("10", capturedMessages), "11", textChannel("11", capturedMessages)), capturedMessages, null);
+        Member member = member("user-1", "Melaine", guild, List.of());
+
+        joinListener.onGuildMemberJoin(new GuildMemberJoinEvent(jdaSelf(), 1L, member));
+
+        assertThat(capturedMessages.roleAssignments).containsExactly("user-1->99");
+        assertThat(capturedMessages.sentEmbeds).isEmpty();
+        assertThat(scheduler.scheduledDelaysMillis()).containsExactly(Duration.ofMinutes(7).toMillis());
+
+        leaveListener.onGuildMemberRemove(new GuildMemberRemoveEvent(jdaSelf(), 2L, guild, member.getUser(), member));
+        scheduler.runDueTasks();
+
+        assertThat(capturedMessages.sentEmbeds).isEmpty();
+        assertThat(botApiService.ensureUserCalls).isEqualTo(1);
+    }
+
+    @Test
+    void quickLeaveFilterDelaysWelcomeAndKeepsByeForMembersWhoStayed() {
+        RecordingBotApiService botApiService = new RecordingBotApiService(sampleUserEnvelope());
+        CatalogueMessageService messageService = new FixedCatalogueMessageService(Optional.of("Bienvenue %username%."));
+        RecordingGuildRuntimeCoordinator coordinator = coordinatorWith(quickLeaveCatalogue(true));
+        ManualScheduledExecutor scheduler = new ManualScheduledExecutor();
+        QuickLeaveTracker tracker = new QuickLeaveTracker(scheduler);
+        GuildMemberJoinListener joinListener = new GuildMemberJoinListener(botApiService, coordinator, messageService, false, tracker);
+        GuildMemberLeaveListener leaveListener = new GuildMemberLeaveListener(botApiService, coordinator, messageService, false, tracker, Clock.fixed(LONG_AFTER_JOIN, ZoneOffset.UTC));
+
+        CapturedMessages capturedMessages = new CapturedMessages();
+        Role rankRole = role("99", "Novice", Color.PINK);
+        Guild guild = guild("guild-1", "Gachamélia", "icon", Map.of("99", rankRole), Map.of("10", textChannel("10", capturedMessages), "11", textChannel("11", capturedMessages)), capturedMessages, null);
+        Member member = member("user-1", "Melaine", guild, List.of());
+
+        joinListener.onGuildMemberJoin(new GuildMemberJoinEvent(jdaSelf(), 1L, member));
+        assertThat(capturedMessages.sentEmbeds).isEmpty();
+
+        scheduler.runDueTasks();
+        assertThat(capturedMessages.sentEmbeds).hasSize(1);
+        assertThat(capturedMessages.sentEmbeds.getFirst().getDescription()).contains("Bienvenue **Melaine**.");
+
+        leaveListener.onGuildMemberRemove(new GuildMemberRemoveEvent(jdaSelf(), 2L, guild, member.getUser(), member));
+
+        assertThat(capturedMessages.sentEmbeds).hasSize(2);
+        assertThat(capturedMessages.sentEmbeds.getLast().getTitle()).isEqualTo("Novice sortant");
+    }
+
+    @Test
+    void quickLeaveFilterUsesJoinDateWhenArrivalWasNotTracked() {
+        RecordingBotApiService botApiService = new RecordingBotApiService(sampleUserEnvelope());
+        CatalogueMessageService messageService = new FixedCatalogueMessageService(Optional.of("A bientôt %username%."));
+        RecordingGuildRuntimeCoordinator coordinator = coordinatorWith(quickLeaveCatalogue(true));
+        Clock twoMinutesAfterJoin = Clock.fixed(MEMBER_JOINED_AT.plus(Duration.ofMinutes(2)), ZoneOffset.UTC);
+        GuildMemberLeaveListener leaveListener = new GuildMemberLeaveListener(botApiService, coordinator, messageService, false, new QuickLeaveTracker(new ManualScheduledExecutor()), twoMinutesAfterJoin);
+
+        CapturedMessages capturedMessages = new CapturedMessages();
+        Guild guild = guild("guild-1", "Gachamélia", "icon", Map.of("99", role("99", "Novice", Color.CYAN)), Map.of("11", textChannel("11", capturedMessages)), capturedMessages, null);
+        Member member = member("user-1", "Melaine", guild, List.of());
+
+        leaveListener.onGuildMemberRemove(new GuildMemberRemoveEvent(jdaSelf(), 1L, guild, member.getUser(), member));
+
+        assertThat(capturedMessages.sentEmbeds).isEmpty();
+        assertThat(botApiService.ensureUserCalls).isZero();
+    }
+
+    @Test
+    void disabledQuickLeaveFilterKeepsImmediateWelcome() {
+        RecordingBotApiService botApiService = new RecordingBotApiService(sampleUserEnvelope());
+        CatalogueMessageService messageService = new FixedCatalogueMessageService(Optional.of("Bienvenue %username%."));
+        ManualScheduledExecutor scheduler = new ManualScheduledExecutor();
+        GuildMemberJoinListener joinListener = new GuildMemberJoinListener(botApiService, coordinatorWith(quickLeaveCatalogue(false)), messageService, false, new QuickLeaveTracker(scheduler));
+
+        CapturedMessages capturedMessages = new CapturedMessages();
+        Guild guild = guild("guild-1", "Gachamélia", "icon", Map.of("99", role("99", "Novice", Color.PINK)), Map.of("10", textChannel("10", capturedMessages)), capturedMessages, null);
+        Member member = member("user-1", "Melaine", guild, List.of());
+
+        joinListener.onGuildMemberJoin(new GuildMemberJoinEvent(jdaSelf(), 1L, member));
+
+        assertThat(capturedMessages.sentEmbeds).hasSize(1);
+        assertThat(scheduler.scheduledDelaysMillis()).isEmpty();
+    }
+
+    @Test
     void emojiListenerRefreshesOnAllSupportedEmojiEvents() {
         RecordingGuildEmojiRefreshDebouncer debouncer = new RecordingGuildEmojiRefreshDebouncer();
         GuildEmojiListener listener = new GuildEmojiListener(debouncer);
@@ -502,8 +600,16 @@ class RuntimeListenersAndCommandsTest {
     }
 
     private static CatalogueEnvelope sampleCatalogue(String welcomeChannelId, String byeChannelId, String staffRoleId, String byeTitle) {
+        return sampleCatalogue(new ApiServerSettings(welcomeChannelId, byeChannelId, staffRoleId), byeTitle);
+    }
+
+    private static CatalogueEnvelope quickLeaveCatalogue(boolean enabled) {
+        return sampleCatalogue(new ApiServerSettings("10", "11", "12", enabled, 7), "Novice sortant");
+    }
+
+    private static CatalogueEnvelope sampleCatalogue(ApiServerSettings settings, String byeTitle) {
         return new CatalogueEnvelope(
-                new ApiDiscordServer("guild-1", "Gachamélia", "icon", new ApiServerSettings(welcomeChannelId, byeChannelId, staffRoleId)),
+                new ApiDiscordServer("guild-1", "Gachamélia", "icon", settings),
                 new ApiCatalogue(
                         List.of(new ApiRank(
                                 1L,
@@ -654,7 +760,8 @@ class RuntimeListenersAndCommandsTest {
                     case "getEffectiveName" -> effectiveName;
                     case "getRoles" -> roles;
                     case "getAsMention" -> "<@" + id + ">";
-                    case "getTimeJoined" -> OffsetDateTime.parse("2026-07-07T10:15:30+00:00");
+                    case "getTimeJoined" -> MEMBER_JOINED_AT.atOffset(ZoneOffset.UTC);
+                    case "hasTimeJoined" -> true;
                     case "getJDA" -> jdaSelf();
                     case "toString" -> "Member[" + id + "]";
                     default -> defaultSnowflakeOrUnsupported(method.getName());

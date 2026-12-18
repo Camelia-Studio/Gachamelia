@@ -2,6 +2,7 @@ package org.camelia.studio.gachamelia.listeners;
 
 import jakarta.annotation.Nonnull;
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.guild.member.GuildMemberRemoveEvent;
@@ -13,11 +14,16 @@ import org.camelia.studio.gachamelia.api.dto.UserEnvelope;
 import org.camelia.studio.gachamelia.services.CatalogueMessageService;
 import org.camelia.studio.gachamelia.services.GuildNotReadyException;
 import org.camelia.studio.gachamelia.services.GuildRuntimeCoordinator;
+import org.camelia.studio.gachamelia.services.QuickLeaveTracker;
 import org.camelia.studio.gachamelia.utils.EmbedUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.awt.Color;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
 
 public class GuildMemberLeaveListener extends ListenerAdapter {
     private static final Logger logger = LoggerFactory.getLogger(GuildMemberLeaveListener.class);
@@ -25,6 +31,8 @@ public class GuildMemberLeaveListener extends ListenerAdapter {
     private final GuildRuntimeCoordinator coordinator;
     private final CatalogueMessageService messageService;
     private final boolean syncBotMembers;
+    private final QuickLeaveTracker quickLeaveTracker;
+    private final Clock clock;
 
     public GuildMemberLeaveListener(
             BotApiService botApiService,
@@ -40,10 +48,23 @@ public class GuildMemberLeaveListener extends ListenerAdapter {
             CatalogueMessageService messageService,
             boolean syncBotMembers
     ) {
+        this(botApiService, coordinator, messageService, syncBotMembers, new QuickLeaveTracker(), Clock.systemUTC());
+    }
+
+    public GuildMemberLeaveListener(
+            BotApiService botApiService,
+            GuildRuntimeCoordinator coordinator,
+            CatalogueMessageService messageService,
+            boolean syncBotMembers,
+            QuickLeaveTracker quickLeaveTracker,
+            Clock clock
+    ) {
         this.botApiService = botApiService;
         this.coordinator = coordinator;
         this.messageService = messageService;
         this.syncBotMembers = syncBotMembers;
+        this.quickLeaveTracker = quickLeaveTracker;
+        this.clock = clock;
     }
 
     @Override
@@ -52,7 +73,12 @@ public class GuildMemberLeaveListener extends ListenerAdapter {
         if (!syncBotMembers && discordUser.isBot()) {
             return;
         }
-        if (coordinator.findReadyCatalogue(event.getGuild().getId()).isEmpty()) {
+        Optional<CatalogueEnvelope> readyCatalogue = coordinator.findReadyCatalogue(event.getGuild().getId());
+        if (readyCatalogue.isEmpty()) {
+            return;
+        }
+        Optional<Duration> quickLeaveDelay = QuickLeaveTracker.delayFor(readyCatalogue.get());
+        if (quickLeaveDelay.isPresent() && isQuickLeave(event, quickLeaveDelay.get())) {
             return;
         }
         try {
@@ -110,5 +136,18 @@ public class GuildMemberLeaveListener extends ListenerAdapter {
                     exception
             );
         }
+    }
+
+    private boolean isQuickLeave(GuildMemberRemoveEvent event, Duration delay) {
+        if (quickLeaveTracker.recordDeparture(event.getGuild().getId(), event.getUser().getId())) {
+            return true;
+        }
+        // Arrivée inconnue du suivi (bot redémarré entre-temps) : on se fie à la date d'arrivée en cache.
+        Member member = event.getMember();
+        if (member == null || !member.hasTimeJoined()) {
+            return false;
+        }
+        Instant joinedAt = member.getTimeJoined().toInstant();
+        return joinedAt.plus(delay).isAfter(clock.instant());
     }
 }

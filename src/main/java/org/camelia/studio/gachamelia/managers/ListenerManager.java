@@ -13,12 +13,14 @@ import org.camelia.studio.gachamelia.listeners.MessageXpListener;
 import org.camelia.studio.gachamelia.services.CatalogueMessageService;
 import org.camelia.studio.gachamelia.services.GuildEmojiRefreshDebouncer;
 import org.camelia.studio.gachamelia.services.GuildRuntimeCoordinator;
+import org.camelia.studio.gachamelia.services.QuickLeaveTracker;
 import org.camelia.studio.gachamelia.services.VoiceXpScheduler;
 import org.camelia.studio.gachamelia.services.XpAwardService;
 import org.camelia.studio.gachamelia.utils.RuntimeConfiguration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,17 +45,22 @@ public class ListenerManager {
 
         addListener(new SlashCommandListener(commandManager));
         addListener(new GuildLifecycleListener(coordinator));
+        // Partagé entre arrivées et départs pour le filtre des départs rapides.
+        QuickLeaveTracker quickLeaveTracker = new QuickLeaveTracker();
         addListener(new GuildMemberJoinListener(
                 botApiService,
                 coordinator,
                 messageService,
-                runtimeConfiguration.syncBotMembers()
+                runtimeConfiguration.syncBotMembers(),
+                quickLeaveTracker
         ));
         addListener(new GuildMemberLeaveListener(
                 botApiService,
                 coordinator,
                 messageService,
-                runtimeConfiguration.syncBotMembers()
+                runtimeConfiguration.syncBotMembers(),
+                quickLeaveTracker,
+                Clock.systemUTC()
         ));
         addListener(new GuildMemberRoleChangeListener(
                 botApiService,
