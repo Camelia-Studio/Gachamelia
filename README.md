@@ -57,7 +57,7 @@ Un message de bienvenue qui *invoque* l'utilisateur qui vient d'arriver sur le s
 ![image](https://concepts.esenjin.xyz/cyla/v2/file/B4CAA0.png)
 
 
-Un message d'au-revoir lorsque quelqu'un quitte le serveur. La phrase d'adieu est sélectionnée au hasard parmi une liste (qui dépend de la rareté obtenue).
+Un message d'au-revoir qui mentionne la personne lorsqu'elle quitte le serveur. La phrase d'adieu est sélectionnée au hasard parmi une liste (qui dépend de la rareté obtenue).
 
 
 ### Fiche de personnage
