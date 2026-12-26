@@ -119,7 +119,12 @@ public class GuildMemberLeaveListener extends ListenerAdapter {
                     .filter(value -> !value.isBlank())
                     .orElse(fallbackTitle);
             StringBuilder description = new StringBuilder();
-            description.append(byeMessage.replace("%username%", "**" + discordUser.getEffectiveName() + "**"));
+            description.append(discordUser.getAsMention()).append(" vient de quitter le serveur.");
+
+            if (!byeMessage.isBlank()) {
+                description.append("\n")
+                        .append(byeMessage.replace("%username%", "**" + discordUser.getEffectiveName() + "**"));
+            }
 
             EmbedBuilder embedBuilder = EmbedUtils.createDefaultEmbed(event.getJDA())
                     .setTitle(title)

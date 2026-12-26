@@ -410,8 +410,27 @@ class RuntimeListenersAndCommandsTest {
         assertThat(botApiService.lastEnsureGuildId).isEqualTo("guild-1");
         assertThat(coordinator.executeRuntimeCalls).isEqualTo(1);
         assertThat(capturedMessages.sentEmbeds).hasSize(1);
-        assertThat(capturedMessages.sentEmbeds.getFirst().getDescription()).contains("A bientôt **Melaine**.");
+        assertThat(capturedMessages.sentEmbeds.getFirst().getDescription())
+                .isEqualTo("<@user-1> vient de quitter le serveur.\nA bientôt **Melaine**.");
         assertThat(capturedMessages.sentEmbeds.getFirst().getTitle()).isEqualTo("Novice sortant");
+    }
+
+    @Test
+    void leaveListenerMentionsMemberWhenNoByeMessageIsConfigured() {
+        RecordingBotApiService botApiService = new RecordingBotApiService(sampleUserEnvelope());
+        CatalogueMessageService messageService = new FixedCatalogueMessageService(Optional.empty());
+        GuildMemberLeaveListener listener = new GuildMemberLeaveListener(botApiService, coordinatorWith(sampleCatalogue("10", "11", "12")), messageService);
+
+        CapturedMessages capturedMessages = new CapturedMessages();
+        Role rankRole = role("99", "Novice", Color.CYAN);
+        TextChannel byeChannel = textChannel("11", capturedMessages);
+        Guild guild = guild("guild-1", "Gachamélia", "icon", Map.of("99", rankRole), Map.of("11", byeChannel), capturedMessages, null);
+        Member member = member("user-1", "Melaine", guild, List.of());
+
+        listener.onGuildMemberRemove(new GuildMemberRemoveEvent(jdaSelf(), 1L, guild, member.getUser(), member));
+
+        assertThat(capturedMessages.sentEmbeds.getFirst().getDescription())
+                .isEqualTo("<@user-1> vient de quitter le serveur.");
     }
 
     @Test
@@ -745,6 +764,7 @@ class RuntimeListenersAndCommandsTest {
                     case "getEffectiveName", "getName" -> effectiveName;
                     case "isBot" -> bot;
                     case "getAsTag" -> effectiveName + "#0001";
+                    case "getAsMention" -> "<@" + id + ">";
                     case "getEffectiveAvatarUrl", "getAvatarUrl" -> "https://cdn.test/" + id + ".png";
                     case "toString" -> "User[" + id + "]";
                     default -> defaultSnowflakeOrUnsupported(method.getName());
