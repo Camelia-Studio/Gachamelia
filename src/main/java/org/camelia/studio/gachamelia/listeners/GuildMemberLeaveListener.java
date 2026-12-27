@@ -118,12 +118,20 @@ public class GuildMemberLeaveListener extends ListenerAdapter {
                     .map(ApiRank::byeTitle)
                     .filter(value -> !value.isBlank())
                     .orElse(fallbackTitle);
+            // Mention si le membre est encore en cache, sinon pseudo en gras (la mention ne s'afficherait pas proprement).
+            String who = event.getMember() != null
+                    ? discordUser.getAsMention()
+                    : "**" + discordUser.getEffectiveName() + "**";
             StringBuilder description = new StringBuilder();
-            description.append(discordUser.getAsMention()).append(" vient de quitter le serveur.");
-
-            if (!byeMessage.isBlank()) {
-                description.append("\n")
-                        .append(byeMessage.replace("%username%", "**" + discordUser.getEffectiveName() + "**"));
+            if (byeMessage.contains("%username%")) {
+                // Le message du rang annonce déjà le départ : le membre remplace le nom à cet endroit,
+                // sans ajouter la ligne générique (sinon le départ est annoncé deux fois).
+                description.append(byeMessage.replace("%username%", who));
+            } else {
+                description.append(who).append(" vient de quitter le serveur.");
+                if (!byeMessage.isBlank()) {
+                    description.append("\n").append(byeMessage);
+                }
             }
 
             EmbedBuilder embedBuilder = EmbedUtils.createDefaultEmbed(event.getJDA())

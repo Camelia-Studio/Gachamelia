@@ -411,8 +411,26 @@ class RuntimeListenersAndCommandsTest {
         assertThat(coordinator.executeRuntimeCalls).isEqualTo(1);
         assertThat(capturedMessages.sentEmbeds).hasSize(1);
         assertThat(capturedMessages.sentEmbeds.getFirst().getDescription())
-                .isEqualTo("<@user-1> vient de quitter le serveur.\nA bientôt **Melaine**.");
+                .isEqualTo("A bientôt <@user-1>.");
         assertThat(capturedMessages.sentEmbeds.getFirst().getTitle()).isEqualTo("Novice sortant");
+    }
+
+    @Test
+    void leaveListenerFallsBackToPlainNameWhenMemberIsNotCached() {
+        RecordingBotApiService botApiService = new RecordingBotApiService(sampleUserEnvelope());
+        CatalogueMessageService messageService = new FixedCatalogueMessageService(Optional.of("A bientôt %username%."));
+        GuildMemberLeaveListener listener = new GuildMemberLeaveListener(botApiService, coordinatorWith(sampleCatalogue("10", "11", "12")), messageService);
+
+        CapturedMessages capturedMessages = new CapturedMessages();
+        Role rankRole = role("99", "Novice", Color.CYAN);
+        TextChannel byeChannel = textChannel("11", capturedMessages);
+        Guild guild = guild("guild-1", "Gachamélia", "icon", Map.of("99", rankRole), Map.of("11", byeChannel), capturedMessages, null);
+        Member member = member("user-1", "Melaine", guild, List.of());
+
+        listener.onGuildMemberRemove(new GuildMemberRemoveEvent(jdaSelf(), 1L, guild, member.getUser(), null));
+
+        assertThat(capturedMessages.sentEmbeds.getFirst().getDescription())
+                .isEqualTo("A bientôt **Melaine**.");
     }
 
     @Test
