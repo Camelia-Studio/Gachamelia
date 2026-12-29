@@ -33,6 +33,10 @@ Pour l’XP texte, autoriser **Voir le salon** et **Voir les anciens messages** 
 
 La même page permet d’associer un bonus d’XP à chaque rôle Discord du serveur. L’API retient le bonus de rôle le plus élevé détenu par le membre et y ajoute son bonus Nitro.
 
+En vocal, chaque période de cinq minutes rapporte 15 XP à plusieurs et 3 XP à une personne seule. Partager son écran pendant toute la période ajoute 5 XP. Ces valeurs se règlent dans **Progression XP**.
+
+La commande `/bienvenue` rejoue l’accueil d’un membre arrivé pendant que le bot était éteint. Elle est réservée par défaut aux personnes qui peuvent gérer le serveur.
+
 Déployer le backoffice et sa migration avant cette version du bot pour activer le calcul pondéré et le plafond journalier de 36 périodes vocales de cinq minutes.
 
 

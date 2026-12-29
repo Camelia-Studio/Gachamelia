@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Delayed;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -45,15 +46,14 @@ class VoiceXpSchedulerTest {
             case "getMembers" -> occupants.get();
             default -> null;
         });
-        var scheduler = new VoiceXpScheduler((guildId, channelId) -> true, (room, member) -> {
+        var scheduler = new VoiceXpScheduler((guildId, channelId) -> true, (room, member, solo, streaming) -> {
             assertThat(member).isSameAs(player);
+            assertThat(solo).isFalse();
+            assertThat(streaming).isFalse();
             awarded.countDown();
         }, executor);
 
         try {
-            scheduler.reconcile(channel);
-            assertThat(executor.tasks).isEmpty();
-
             occupants.set(List.of(player, companion, bot));
             scheduler.reconcile(channel);
             assertThat(executor.tasks).hasSize(1);
@@ -75,7 +75,7 @@ class VoiceXpSchedulerTest {
             assertThat(awarded.await(3, TimeUnit.SECONDS)).isTrue();
             assertThat(executor.tasks).hasSize(3);
 
-            occupants.set(List.of(player));
+            mute.set(true);
             scheduler.reconcile(channel);
             assertThat(executor.tasks.getLast().isCancelled()).isTrue();
         } finally {
@@ -83,11 +83,65 @@ class VoiceXpSchedulerTest {
         }
     }
 
+    @Test
+    void soloAndStreamingKeepTheLeastFavorableStateOfThePeriod() throws InterruptedException {
+        var executor = new ManualScheduler();
+        var awards = new LinkedBlockingQueue<List<Boolean>>();
+        var guild = proxy(Guild.class, name -> switch (name) {
+            case "getIdLong" -> 1L;
+            case "getId" -> "1";
+            default -> null;
+        });
+        var streaming = new AtomicBoolean(false);
+        var player = member(2, false, new AtomicBoolean(false), streaming, guild);
+        var companion = member(3, false, new AtomicBoolean(true), guild);
+        var occupants = new AtomicReference<>(List.of(player));
+        var channel = proxy(AudioChannel.class, name -> switch (name) {
+            case "getIdLong" -> 5L;
+            case "getId" -> "5";
+            case "getGuild" -> guild;
+            case "getMembers" -> occupants.get();
+            default -> null;
+        });
+        var scheduler = new VoiceXpScheduler((guildId, channelId) -> true,
+                (room, member, solo, stream) -> awards.add(List.of(solo, stream)), executor);
+
+        try {
+            // Seul dès le début : la période est solo même si quelqu'un arrive avant la fin,
+            // et un stream lancé en cours de route ne compte qu'à la période suivante.
+            scheduler.reconcile(channel);
+            assertThat(executor.tasks).hasSize(1);
+            occupants.set(List.of(player, companion));
+            streaming.set(true);
+            scheduler.reconcile(channel);
+            executor.tasks.getLast().run();
+            assertThat(awards.poll(3, TimeUnit.SECONDS)).containsExactly(true, false);
+
+            executor.tasks.getLast().run();
+            assertThat(awards.poll(3, TimeUnit.SECONDS)).containsExactly(false, true);
+
+            // Stream coupé puis relancé pendant la période : pas de bonus.
+            streaming.set(false);
+            scheduler.reconcile(channel);
+            streaming.set(true);
+            scheduler.reconcile(channel);
+            executor.tasks.getLast().run();
+            assertThat(awards.poll(3, TimeUnit.SECONDS)).containsExactly(false, false);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     private Member member(long id, boolean bot, AtomicBoolean mute, Guild guild) {
+        return member(id, bot, mute, new AtomicBoolean(false), guild);
+    }
+
+    private Member member(long id, boolean bot, AtomicBoolean mute, AtomicBoolean stream, Guild guild) {
         var user = proxy(User.class, name -> "isBot".equals(name) ? bot : null);
         var voice = proxy(GuildVoiceState.class, name -> switch (name) {
             case "isMuted" -> mute.get();
             case "isDeafened", "isSuppressed" -> false;
+            case "isStream" -> stream.get();
             default -> null;
         });
         var jda = proxy(JDA.class, name -> "getStatus".equals(name) ? JDA.Status.CONNECTED : null);

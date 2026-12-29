@@ -11,6 +11,10 @@ import net.dv8tion.jda.api.entities.SelfUser;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion;
+import net.dv8tion.jda.api.components.buttons.Button;
+import net.dv8tion.jda.api.components.container.Container;
+import net.dv8tion.jda.api.components.textdisplay.TextDisplay;
+import net.dv8tion.jda.api.components.tree.ComponentTree;
 import net.dv8tion.jda.api.entities.emoji.RichCustomEmoji;
 import net.dv8tion.jda.api.events.emoji.EmojiAddedEvent;
 import net.dv8tion.jda.api.events.emoji.EmojiRemovedEvent;
@@ -46,6 +50,7 @@ import org.camelia.studio.gachamelia.api.dto.ApiUserStat;
 import org.camelia.studio.gachamelia.api.dto.CatalogueEnvelope;
 import org.camelia.studio.gachamelia.api.dto.UserEnvelope;
 import org.camelia.studio.gachamelia.commands.personnage.FichePersoCommand;
+import org.camelia.studio.gachamelia.services.WelcomeService;
 import org.camelia.studio.gachamelia.commands.personnage.HautsFaitsCommand;
 import org.camelia.studio.gachamelia.api.dto.ProgressionRecordsEnvelope;
 import org.camelia.studio.gachamelia.listeners.GuildEmojiListener;
@@ -65,6 +70,7 @@ import org.junit.jupiter.api.Test;
 
 import java.awt.Color;
 import java.lang.reflect.Proxy;
+import java.util.random.RandomGenerator;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -93,7 +99,8 @@ class RuntimeListenersAndCommandsTest {
 
         CommandManager manager = new CommandManager(
                 new RecordingBotApiService(sampleUserEnvelope()),
-                coordinatorWith(sampleCatalogue("10", "11", "12"))
+                coordinatorWith(sampleCatalogue("10", "11", "12")),
+                new CatalogueMessageService(RandomGenerator.getDefault())
         );
 
         manager.registerCommands(jda);
@@ -101,7 +108,7 @@ class RuntimeListenersAndCommandsTest {
         assertThat(registeredCommands).hasSize(1);
         assertThat(registeredCommands.getFirst())
                 .extracting(CommandData::getName)
-                .containsExactly("ficheperso", "hautsfaits", "ping");
+                .containsExactly("bienvenue", "ficheperso", "hautsfaits", "ping");
     }
 
     @Test
@@ -112,7 +119,13 @@ class RuntimeListenersAndCommandsTest {
                         new ProgressionRecordsEnvelope.Entry(1, 18250, "7", "Astrée", "2026-12-08T21:30:00+01:00"),
                         new ProgressionRecordsEnvelope.Entry(2, 9000, "42", null, "2026-12-09T10:00:00+01:00")
                 ),
-                "rank_1_to_2", List.of(new ProgressionRecordsEnvelope.Entry(1, 93780, "8", "Lys", "2026-12-07T08:00:00+01:00"))
+                "rank_1_to_2", List.of(new ProgressionRecordsEnvelope.Entry(1, 93780, "8", "Lys", "2026-12-07T08:00:00+01:00")),
+                "first_rank_1_to_2", List.of(new ProgressionRecordsEnvelope.Entry(1, 1796000000, "7", "Astrée", "2026-12-01T08:00:00+01:00"))
+        ), new ProgressionRecordsEnvelope.Stats(
+                new ProgressionRecordsEnvelope.Periods(12, 31),
+                new ProgressionRecordsEnvelope.Periods(140, 118),
+                new ProgressionRecordsEnvelope.Periods(1430, 1105),
+                List.of(new ProgressionRecordsEnvelope.Channel("555", 48210))
         ));
         HautsFaitsCommand command = new HautsFaitsCommand(botApiService);
 
@@ -123,19 +136,41 @@ class RuntimeListenersAndCommandsTest {
         command.execute(slashCommandEvent("hautsfaits", guild, member, null, capturedMessages));
 
         assertThat(botApiService.lastRecordsGuildId).isEqualTo("guild-1");
-        assertThat(capturedMessages.sentEmbeds).hasSize(1);
-        MessageEmbed embed = capturedMessages.sentEmbeds.getFirst();
-        assertThat(embed.getTitle()).isEqualTo("Hauts-faits de Gachamélia");
-        assertThat(embed.getUrl()).isEqualTo("https://example.test/gachamelia/app/serveurs/guild-1/hauts-faits");
-        assertThat(embed.getFields()).hasSize(12);
-        assertThat(embed.getFields().getFirst().getValue())
-                .contains("🥇 **Astrée** — 18 250")
-                .contains("*(08/12/26)*")
-                .contains("🥈 <@42> — 9 000");
-        assertThat(embed.getFields().get(3).getName()).isEqualTo("1★ → 2★");
-        assertThat(embed.getFields().get(3).getValue()).contains("🥇 **Lys** — 1 j 2 h");
-        assertThat(embed.getFields().getLast().getValue()).isEqualTo("—");
+        assertThat(capturedMessages.sentContainers).hasSize(1);
+        ComponentTree tree = ComponentTree.of(List.of(capturedMessages.sentContainers.getFirst()));
+        StringBuilder text = new StringBuilder();
+        for (Object display : tree.findAll(TextDisplay.class)) {
+            text.append(((TextDisplay) display).getContent()).append('\n');
+        }
+        assertThat(text.toString().replace('\u00a0', ' ').replace('\u202f', ' '))
+                .contains("## Hauts-faits de Gachamélia")
+                .contains("Membres actifs : **12** · **31**")
+                .contains("🥇 **Astrée** — 18 250")
+                .contains("🥈 <@42> — 9 000")
+                .contains("<#555> — 48 210")
+                .contains("**1★ → 2★** — premier : **Astrée** *(01/12/26)*\n🥇 **Lys** 1 j 2 h")
+                .contains("Pas encore réussis : 2★ → 3★");
+        assertThat(tree.findAll(Button.class).stream().map(button -> ((Button) button).getUrl()).toList())
+                .containsExactly("https://example.test/gachamelia/app/serveurs/guild-1/hauts-faits");
         assertThat(capturedMessages.editedOriginalMessages).containsExactly("Tableau des hauts-faits du serveur");
+    }
+
+    @Test
+    void welcomeCanBeReplayedForAMemberWhoArrivedWhileTheBotWasDown() {
+        RecordingBotApiService botApiService = new RecordingBotApiService(sampleUserEnvelope());
+        WelcomeService welcomeService = new WelcomeService(botApiService, coordinatorWith(sampleCatalogue("10", "11", "12")),
+                new CatalogueMessageService(RandomGenerator.getDefault()), new QuickLeaveTracker());
+        CapturedMessages capturedMessages = new CapturedMessages();
+        Guild guild = guild("guild-1", "Gachamélia", "icon", Map.of("99", role("99", "Novice", Color.ORANGE)),
+                Map.of("10", textChannel("10", capturedMessages)), capturedMessages, null);
+        Member newcomer = member("user-2", "Nouveau", guild, List.of());
+
+        assertThat(welcomeService.welcome(newcomer, false)).isEqualTo(WelcomeService.Result.SENT);
+
+        assertThat(botApiService.lastEnsureUserId).isEqualTo("user-2");
+        assertThat(capturedMessages.sentEmbeds).hasSize(1);
+        assertThat(capturedMessages.sentEmbeds.getFirst().getTitle()).isEqualTo("Nouveau vient d'être invoqué !");
+        assertThat(capturedMessages.roleAssignments).hasSize(1);
     }
 
     @Test
@@ -148,7 +183,7 @@ class RuntimeListenersAndCommandsTest {
 
         new HautsFaitsCommand(botApiService).execute(slashCommandEvent("hautsfaits", guild, member, null, capturedMessages));
 
-        assertThat(capturedMessages.sentEmbeds).isEmpty();
+        assertThat(capturedMessages.sentContainers).isEmpty();
         assertThat(capturedMessages.editedOriginalMessages).containsExactly("Les hauts-faits n'ont pas pu être chargés");
     }
 
@@ -874,6 +909,10 @@ class RuntimeListenersAndCommandsTest {
                         }
                         yield messageCreateAction();
                     }
+                    case "sendMessageComponents" -> {
+                        capturedMessages.sentContainers.add((Container) args[0]);
+                        yield messageCreateAction();
+                    }
                     case "asTextChannel" -> textChannel("10", capturedMessages);
                     case "toString" -> "MessageChannelUnion[test]";
                     default -> throw new UnsupportedOperationException(method.getName());
@@ -890,7 +929,6 @@ class RuntimeListenersAndCommandsTest {
                     case "getJDA" -> jdaSelf();
                     case "getChannel" -> channel;
                     case "getOptions" -> List.of();
-                    case "getOption" -> optionMember == null ? null : optionMapping(optionMember);
                     case "toString" -> "SlashCommandInteraction[test]";
                     default -> throw new UnsupportedOperationException(method.getName());
                 }
@@ -899,16 +937,6 @@ class RuntimeListenersAndCommandsTest {
         return new SlashCommandInteractionEvent(jdaSelf(), 1L, interaction);
     }
 
-    private static net.dv8tion.jda.api.interactions.commands.OptionMapping optionMapping(Member member) {
-        return proxy(
-                net.dv8tion.jda.api.interactions.commands.OptionMapping.class,
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "getAsMember" -> member;
-                    case "toString" -> "OptionMapping[test]";
-                    default -> throw new UnsupportedOperationException(method.getName());
-                }
-        );
-    }
 
     private static RichCustomEmoji emoji(String id, String name, Guild guild) {
         return proxy(
@@ -962,7 +990,7 @@ class RuntimeListenersAndCommandsTest {
                 MessageCreateAction.class,
                 (proxy, method, args) -> switch (method.getName()) {
                     case "queue" -> null;
-                    case "setCheck", "timeout", "deadline", "addCheck" -> proxy;
+                    case "setCheck", "timeout", "deadline", "addCheck", "useComponentsV2", "setAllowedMentions" -> proxy;
                     case "getJDA" -> jdaSelf();
                     case "submit" -> CompletableFuture.completedFuture(null);
                     case "complete" -> null;
@@ -1004,6 +1032,7 @@ class RuntimeListenersAndCommandsTest {
 
     private static final class CapturedMessages {
         private final List<MessageEmbed> sentEmbeds = new ArrayList<>();
+        private final List<Container> sentContainers = new ArrayList<>();
         private final List<String> editedOriginalMessages = new ArrayList<>();
         private final List<String> roleAssignments = new ArrayList<>();
     }
@@ -1016,7 +1045,7 @@ class RuntimeListenersAndCommandsTest {
         private String lastEnsureUserId;
         private RuntimeException ensureUserFailure;
         private RuntimeException ensureStaffUserFailure;
-        private ProgressionRecordsEnvelope records = new ProgressionRecordsEnvelope(null);
+        private ProgressionRecordsEnvelope records = new ProgressionRecordsEnvelope(null, null);
         private RuntimeException recordsFailure;
         private String lastRecordsGuildId;
 
