@@ -3,6 +3,9 @@ package org.camelia.studio.gachamelia.commands.personnage;
 import org.camelia.studio.gachamelia.api.dto.ProgressionRecordsEnvelope;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,14 +24,14 @@ class HautsFaitsCommandTest {
     }
 
     @Test
-    void playerNamesAreEscapedAndShortened() {
-        assertThat(HautsFaitsCommand.player(entry("*Étoile*"), 32)).isEqualTo("**\\*Étoile\\***");
-        assertThat(HautsFaitsCommand.player(entry("  "), 32)).isEqualTo("<@7>");
-        assertThat(HautsFaitsCommand.player(entry("✨".repeat(40)), 32)).isEqualTo("**" + "✨".repeat(31) + "…**");
+    void namesKeepOnlyWhatCanBeDrawn() {
+        assertThat(HautsFaitsImages.name(entry("✨ Nyx 🌙"))).isEqualTo("Nyx");
+        assertThat(HautsFaitsImages.name(entry("Étoile"))).isEqualTo("Étoile");
+        assertThat(HautsFaitsImages.name(entry("  "))).isEqualTo("Membre 7");
     }
 
     @Test
-    void fullBoardStaysWithinTheDiscordTextLimit() {
+    void fullBoardDrawsOneImagePerSection() throws IOException {
         Map<String, List<ProgressionRecordsEnvelope.Entry>> records = new HashMap<>();
         records.put("total_xp", entries(5));
         for (HautsFaitsCommand.Passage passage : HautsFaitsCommand.PASSAGES) {
@@ -42,17 +45,30 @@ class HautsFaitsCommandTest {
         var envelope = new ProgressionRecordsEnvelope(records,
                 new ProgressionRecordsEnvelope.Stats(periods, periods, periods, channels));
 
-        List<String> texts = HautsFaitsCommand.texts(envelope, "*".repeat(100), "<:experience:1234567890123456789>",
-                "Gachamélia v10.10.10 « " + "a".repeat(80) + " »");
+        var tables = HautsFaitsImages.render(envelope, id -> "salon".repeat(40));
 
-        assertThat(texts.stream().mapToInt(String::length).sum()).isLessThanOrEqualTo(HautsFaitsCommand.TEXT_MAX_LENGTH);
+        assertThat(tables).extracting(HautsFaitsImages.Table::fileName)
+                .containsExactly("activite.png", "xp-totale.png", "salons.png", "paliers.png", "constellations.png");
+        for (HautsFaitsImages.Table table : tables) {
+            assertThat(table.description()).hasSizeLessThanOrEqualTo(1024);
+            var image = ImageIO.read(new ByteArrayInputStream(table.png()));
+            assertThat(image.getWidth()).isEqualTo(HautsFaitsImages.WIDTH);
+            assertThat(image.getHeight()).as(table.fileName()).isLessThanOrEqualTo(HautsFaitsImages.MAX_HEIGHT);
+        }
     }
 
-    /** Pires pseudos : 32 caractères tous échappés par le markdown. */
+    @Test
+    void emptyBoardWithAnOlderBackofficeStillDraws() {
+        var tables = HautsFaitsImages.render(new ProgressionRecordsEnvelope(Map.of(), null), id -> id);
+
+        assertThat(tables).extracting(HautsFaitsImages.Table::fileName)
+                .containsExactly("xp-totale.png", "paliers.png", "constellations.png");
+    }
+
     private static List<ProgressionRecordsEnvelope.Entry> entries(int count) {
         return IntStream.rangeClosed(1, count)
                 .mapToObj(position -> new ProgressionRecordsEnvelope.Entry(position, 999L * 86400 + 82800, "1234567890123456789",
-                        "*".repeat(32), "2026-12-08T21:30:00+01:00"))
+                        "W".repeat(32), "2026-12-08T21:30:00+01:00"))
                 .toList();
     }
 
