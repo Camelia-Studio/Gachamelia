@@ -1,5 +1,6 @@
 package org.camelia.studio.gachamelia.api;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.camelia.studio.gachamelia.api.dto.CatalogueEnvelope;
@@ -25,7 +26,9 @@ public class GachameliaApiClient {
     private final ApiConfiguration configuration;
     private final ApiTokenProvider tokenProvider;
     private final ApiTransport transport;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    // Le backoffice est déployé à part : un champ qu'il ajoute ne doit pas bloquer le bot.
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
 
     public GachameliaApiClient(ApiConfiguration configuration, ApiTokenProvider tokenProvider, ApiTransport transport) {
         this.configuration = configuration;
