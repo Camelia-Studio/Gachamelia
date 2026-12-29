@@ -69,3 +69,10 @@ Un message d'au-revoir qui mentionne la personne lorsqu'elle quitte le serveur. 
 
 
 La fiche avec les caratéristiques principales du personnage. Peut s'obtenir avec la commande `/ficheperso`.
+
+
+## Publier une version
+
+Pousser un tag `X.Y.Z` depuis `master` crée la release en brouillon avec ses notes, lance les tests, pousse l'image Docker, puis attache `gachamelia.jar` et publie la release. Les workflows viennent de [`ci-common`](https://git.crystalyx.net/camelia-studio/ci-common).
+
+Le titre et les notes se modifient ensuite sur la release. Une release préparée à la main avant le tag garde les siens.

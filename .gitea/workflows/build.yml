@@ -1,20 +1,12 @@
 name: Build
 
+# Les tags passent par release.yml, qui lance la même CI.
 on:
-  push:
+    push:
+        branches: ['**']
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Java 25
-        uses: actions/setup-java@v4
+    quality:
+        uses: camelia-studio/ci-common/.gitea/workflows/gradle-quality.yml@v1.6.0
         with:
-          distribution: temurin
-          java-version: 25
-
-      - name: Build
-        run: ./gradlew shadowJar
+            gradle_image: gradle:9.6.1-jdk25
