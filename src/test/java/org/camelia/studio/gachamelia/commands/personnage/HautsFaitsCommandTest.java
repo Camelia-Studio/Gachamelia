@@ -1,14 +1,22 @@
 package org.camelia.studio.gachamelia.commands.personnage;
 
+import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Role;
+import net.dv8tion.jda.api.entities.channel.ChannelType;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import org.camelia.studio.gachamelia.api.dto.ProgressionRecordsEnvelope;
 import org.junit.jupiter.api.Test;
 
 import javax.imageio.ImageIO;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,7 +51,7 @@ class HautsFaitsCommandTest {
                 .mapToObj(index -> new ProgressionRecordsEnvelope.Channel("1234567890123456789", Integer.MAX_VALUE))
                 .toList();
         var envelope = new ProgressionRecordsEnvelope(records,
-                new ProgressionRecordsEnvelope.Stats(periods, periods, periods, channels));
+                new ProgressionRecordsEnvelope.Stats(periods, periods, periods, channels), null);
 
         var tables = HautsFaitsImages.render(envelope, id -> "salon".repeat(40));
 
@@ -58,8 +66,52 @@ class HautsFaitsCommandTest {
     }
 
     @Test
+    void hiddenChannelsAreNeverNamed() {
+        var periods = new ProgressionRecordsEnvelope.Periods(1, 1);
+        var channels = List.of(new ProgressionRecordsEnvelope.Channel("1", 20),
+                new ProgressionRecordsEnvelope.Channel("2", 10));
+        var envelope = new ProgressionRecordsEnvelope(Map.of(),
+                new ProgressionRecordsEnvelope.Stats(periods, periods, periods, channels), null);
+
+        var tables = HautsFaitsImages.render(envelope, id -> id.equals("1") ? "général" : null);
+
+        assertThat(tables).filteredOn(table -> table.fileName().equals("salons.png")).singleElement()
+                .extracting(HautsFaitsImages.Table::description)
+                .isEqualTo("Salons les plus généreux. 1. #général : 20 XP. 2. salon masqué : 10 XP.");
+    }
+
+    @Test
+    void channelsAreNamedOnlyWhenEveryoneOrTheMemberRoleSeesThem() {
+        var seenByEveryone = new AtomicBoolean();
+        var type = new AtomicReference<>(ChannelType.TEXT);
+        Role everyone = fake(Role.class, (name, args) -> seenByEveryone.get());
+        Role member = fake(Role.class, (name, args) -> true);
+        TextChannel channel = fake(TextChannel.class, (name, args) -> name.equals("getType") ? type.get() : "général");
+        Guild guild = fake(Guild.class, (name, args) -> switch (name) {
+            case "getPublicRole" -> everyone;
+            case "getRoleById" -> "9".equals(args[0]) ? member : null;
+            default -> "1".equals(args[0]) ? channel : null;
+        });
+
+        assertThat(HautsFaitsCommand.channelName(guild, "1", null)).isNull();
+        assertThat(HautsFaitsCommand.channelName(guild, "1", "9")).isEqualTo("général");
+        assertThat(HautsFaitsCommand.channelName(guild, "absent", "9")).isNull();
+
+        seenByEveryone.set(true);
+        assertThat(HautsFaitsCommand.channelName(guild, "1", null)).isEqualTo("général");
+
+        type.set(ChannelType.GUILD_PRIVATE_THREAD);
+        assertThat(HautsFaitsCommand.channelName(guild, "1", "9")).isNull();
+    }
+
+    private static <T> T fake(Class<T> type, BiFunction<String, Object[], Object> answer) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                (proxy, method, args) -> answer.apply(method.getName(), args)));
+    }
+
+    @Test
     void emptyBoardWithAnOlderBackofficeStillDraws() {
-        var tables = HautsFaitsImages.render(new ProgressionRecordsEnvelope(Map.of(), null), id -> id);
+        var tables = HautsFaitsImages.render(new ProgressionRecordsEnvelope(Map.of(), null, null), id -> id);
 
         assertThat(tables).extracting(HautsFaitsImages.Table::fileName)
                 .containsExactly("xp-totale.png", "paliers.png", "constellations.png");

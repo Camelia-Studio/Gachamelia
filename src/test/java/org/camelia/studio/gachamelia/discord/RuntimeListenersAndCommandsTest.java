@@ -127,7 +127,7 @@ class RuntimeListenersAndCommandsTest {
                 new ProgressionRecordsEnvelope.Periods(140, 118),
                 new ProgressionRecordsEnvelope.Periods(1430, 1105),
                 List.of(new ProgressionRecordsEnvelope.Channel("555", 48210))
-        ));
+        ), null);
         HautsFaitsCommand command = new HautsFaitsCommand(botApiService);
 
         CapturedMessages capturedMessages = new CapturedMessages();
@@ -154,7 +154,7 @@ class RuntimeListenersAndCommandsTest {
                 .contains("Membres actifs : 12, 31.")
                 .contains("1. Astrée : 18 250 XP.")
                 .contains("2. Membre 42 : 9 000 XP.")
-                .contains("1. #salon inconnu : 48 210 XP.")
+                .contains("1. salon masqué : 48 210 XP.")
                 .contains("1★ → 2★ : premier Astrée 01/12/26; plus rapide Lys en 1 j 2 h.")
                 .contains("Pas encore réussis : 2★ → 3★");
         assertThat(tree.findAll(Button.class).stream().map(button -> ((Button) button).getUrl()).toList())
@@ -1053,7 +1053,7 @@ class RuntimeListenersAndCommandsTest {
         private String lastEnsureUserId;
         private RuntimeException ensureUserFailure;
         private RuntimeException ensureStaffUserFailure;
-        private ProgressionRecordsEnvelope records = new ProgressionRecordsEnvelope(null, null);
+        private ProgressionRecordsEnvelope records = new ProgressionRecordsEnvelope(null, null, null);
         private RuntimeException recordsFailure;
         private String lastRecordsGuildId;
 

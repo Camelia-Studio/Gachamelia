@@ -8,7 +8,8 @@ import java.util.Map;
 
 /** Tableau des hauts-faits d'un serveur : top 5 par catégorie, dans l'ordre du classement. */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record ProgressionRecordsEnvelope(Map<String, List<Entry>> records, Stats stats) {
+public record ProgressionRecordsEnvelope(Map<String, List<Entry>> records, Stats stats,
+                                         @JsonProperty("public_channel_role_id") String publicChannelRoleId) {
     public ProgressionRecordsEnvelope {
         records = records == null ? Map.of() : records;
     }

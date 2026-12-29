@@ -1,5 +1,6 @@
 package org.camelia.studio.gachamelia.commands.personnage;
 
+import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.components.container.Container;
@@ -10,6 +11,8 @@ import net.dv8tion.jda.api.components.section.Section;
 import net.dv8tion.jda.api.components.textdisplay.TextDisplay;
 import net.dv8tion.jda.api.components.thumbnail.Thumbnail;
 import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Role;
+import net.dv8tion.jda.api.entities.channel.ChannelType;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.utils.FileUpload;
@@ -74,7 +77,8 @@ public class HautsFaitsCommand implements ISlashCommand {
                     event.getGuild().getName(),
                     event.getGuild().getIconUrl(),
                     botApiService.progressionRecordsPageUrl(guildId),
-                    HautsFaitsImages.render(records, id -> channelName(event.getGuild(), id)),
+                    HautsFaitsImages.render(records,
+                            id -> channelName(event.getGuild(), id, records.publicChannelRoleId())),
                     EmbedUtils.footerText()
             );
 
@@ -105,10 +109,26 @@ public class HautsFaitsCommand implements ISlashCommand {
         return Container.of(children);
     }
 
-    private static String channelName(Guild guild, String channelId) {
+    /** Nom affichable d'un salon public ; null s'il doit être masqué. */
+    static String channelName(Guild guild, String channelId, String memberRoleId) {
         GuildChannel channel = guild.getGuildChannelById(channelId);
-        String name = channel == null ? "" : HautsFaitsImages.printable(channel.getName());
+        // Un salon disparu ne peut plus prouver qu'il était public : il est masqué aussi.
+        if (channel == null || !isPublic(guild, channel, memberRoleId)) {
+            return null;
+        }
+        String name = HautsFaitsImages.printable(channel.getName());
         return name.isEmpty() ? "salon inconnu" : name;
+    }
+
+    private static boolean isPublic(Guild guild, GuildChannel channel, String memberRoleId) {
+        if (channel.getType() == ChannelType.GUILD_PRIVATE_THREAD) {
+            return false;
+        }
+        if (guild.getPublicRole().hasPermission(channel, Permission.VIEW_CHANNEL)) {
+            return true;
+        }
+        Role memberRole = memberRoleId == null ? null : guild.getRoleById(memberRoleId);
+        return memberRole != null && memberRole.hasPermission(channel, Permission.VIEW_CHANNEL);
     }
 
     /** Durée lisible, sur les deux unités les plus grandes : « 3 j 4 h », « 2 h 15 min », « 40 s ». */
