@@ -13,6 +13,7 @@ import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion;
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.components.container.Container;
+import net.dv8tion.jda.api.components.mediagallery.MediaGallery;
 import net.dv8tion.jda.api.components.textdisplay.TextDisplay;
 import net.dv8tion.jda.api.components.tree.ComponentTree;
 import net.dv8tion.jda.api.entities.emoji.RichCustomEmoji;
@@ -142,13 +143,19 @@ class RuntimeListenersAndCommandsTest {
         for (Object display : tree.findAll(TextDisplay.class)) {
             text.append(((TextDisplay) display).getContent()).append('\n');
         }
-        assertThat(text.toString().replace('\u00a0', ' ').replace('\u202f', ' '))
-                .contains("## Hauts-faits de Gachamélia")
-                .contains("Membres actifs : **12** · **31**")
-                .contains("🥇 **Astrée** — 18 250")
-                .contains("🥈 <@42> — 9 000")
-                .contains("<#555> — 48 210")
-                .contains("**1★ → 2★** — premier : **Astrée** *(01/12/26)*\n🥇 **Lys** 1 j 2 h")
+        assertThat(text.toString()).contains("## Hauts-faits de Gachamélia");
+        StringBuilder tables = new StringBuilder();
+        for (Object gallery : tree.findAll(MediaGallery.class)) {
+            for (var item : ((MediaGallery) gallery).getItems()) {
+                tables.append(item.getDescription()).append('\n');
+            }
+        }
+        assertThat(tables.toString().replace('\u00a0', ' '))
+                .contains("Membres actifs : 12, 31.")
+                .contains("1. Astrée : 18 250 XP.")
+                .contains("2. Membre 42 : 9 000 XP.")
+                .contains("1. #salon inconnu : 48 210 XP.")
+                .contains("1★ → 2★ : premier Astrée 01/12/26; plus rapide Lys en 1 j 2 h.")
                 .contains("Pas encore réussis : 2★ → 3★");
         assertThat(tree.findAll(Button.class).stream().map(button -> ((Button) button).getUrl()).toList())
                 .containsExactly("https://example.test/gachamelia/app/serveurs/guild-1/hauts-faits");
@@ -794,6 +801,7 @@ class RuntimeListenersAndCommandsTest {
                     case "getId" -> id;
                     case "getName" -> name;
                     case "getIconId" -> iconId;
+                    case "getGuildChannelById" -> null;
                     case "getIconUrl" -> iconId == null ? null : "https://cdn.test/icons/" + iconId + ".png";
                     case "getRoleById" -> roles.get(String.valueOf(args[0]));
                     case "getTextChannelById" -> channels.get(String.valueOf(args[0]));
