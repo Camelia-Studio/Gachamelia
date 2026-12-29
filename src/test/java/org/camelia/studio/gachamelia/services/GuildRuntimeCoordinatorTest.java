@@ -313,9 +313,14 @@ class GuildRuntimeCoordinatorTest {
                     () -> coordinator.leaveGuild(guild.getId())
             );
             assertThat(cache.awaitBlockedRemove()).isTrue();
-            coordinator.startGuild(guild);
+            // Le retour attend la fin du retrait : sinon celui-ci effacerait le nouveau catalogue.
+            Thread rejoinThread = Thread.ofPlatform().daemon(true).name("guild-rejoin").start(
+                    () -> coordinator.startGuild(guild)
+            );
+            assertThat(waitUntil(() -> isWaiting(rejoinThread))).isTrue();
             cache.releaseRemove();
             leaveThread.join(2_000);
+            rejoinThread.join(2_000);
 
             rejoinCompleted = waitUntil(() -> cache.findReady(guild.getId()).isPresent());
             assertThat(rejoinCompleted).isTrue();

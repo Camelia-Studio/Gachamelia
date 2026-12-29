@@ -169,8 +169,9 @@ public class GuildRuntimeCoordinator implements AutoCloseable {
                 liveTransitions.add(transition);
                 deactivations.put(guildId, deactivation);
             }
+            // Sous le verrou : hors de lui, ce retrait pouvait effacer le catalogue d'un retour entre-temps.
+            catalogueCache.remove(guildId);
         }
-        catalogueCache.remove(guildId);
         if (transition != null) {
             scheduleTransition(transition);
         }
