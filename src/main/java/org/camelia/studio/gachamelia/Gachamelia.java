@@ -85,7 +85,7 @@ public class Gachamelia {
             reconciliationRef.set(reconciliationService);
             coordinator.setReadyHandler(reconciliationService::request);
             emojiRefreshDebouncer = new GuildEmojiRefreshDebouncer(coordinator::refreshGuildEmojis, Duration.ofSeconds(3));
-            CommandManager commandManager = new CommandManager(botApiService, coordinator);
+            CommandManager commandManager = new CommandManager(botApiService, coordinator, catalogueMessageService);
             catalogueRefreshScheduler = new CatalogueRefreshScheduler(coordinator, runtimeConfiguration);
             healthcheckScheduler = HealthcheckScheduler
                     .fromUrl(configuration.getDotenv().get("HEALTHCHECK_URL"), httpClient, apiTransport::isAvailable)

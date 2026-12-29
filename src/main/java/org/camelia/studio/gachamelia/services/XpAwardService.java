@@ -38,16 +38,17 @@ public final class XpAwardService {
     }
 
     public void awardMessage(Guild guild, Member member, String channelId, int length, int channelMessageCount, boolean mentionPenalty) {
-        award(guild, member, request(member, "message", channelId, length, channelMessageCount, mentionPenalty));
+        award(guild, member, request(member, "message", channelId, length, channelMessageCount, mentionPenalty, null, null));
     }
 
-    public void awardVoice(Guild guild, Member member, String channelId) {
-        award(guild, member, request(member, "voice", channelId, null, null, null));
+    public void awardVoice(Guild guild, Member member, String channelId, boolean solo, boolean streaming) {
+        award(guild, member, request(member, "voice", channelId, null, null, null, solo, streaming));
     }
 
-    private XpAwardRequest request(Member member, String source, String channelId, Integer length, Integer channelMessageCount, Boolean mentionPenalty) {
+    private XpAwardRequest request(Member member, String source, String channelId, Integer length, Integer channelMessageCount, Boolean mentionPenalty,
+                                   Boolean solo, Boolean streaming) {
         List<String> roleIds = member.getRoles().stream().map(Role::getId).toList();
-        return new XpAwardRequest(source, channelId, member.getTimeBoosted() != null, roleIds, length, channelMessageCount, mentionPenalty, displayName(member.getEffectiveName()));
+        return new XpAwardRequest(source, channelId, member.getTimeBoosted() != null, roleIds, length, channelMessageCount, mentionPenalty, displayName(member.getEffectiveName()), solo, streaming);
     }
 
     /** Pseudo conservé par l'API avec les hauts-faits ; null s'il est vide ou trop long. */

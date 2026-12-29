@@ -14,6 +14,8 @@ public record XpAwardRequest(
         @JsonProperty("message_length") Integer messageLength,
         @JsonProperty("channel_message_count") Integer channelMessageCount,
         @JsonProperty("mention_penalty") Boolean mentionPenalty,
-        @JsonProperty("display_name") String displayName
+        @JsonProperty("display_name") String displayName,
+        Boolean solo,
+        Boolean streaming
 ) {
 }

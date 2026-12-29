@@ -8,6 +8,7 @@ import net.dv8tion.jda.api.events.guild.GuildLeaveEvent;
 import net.dv8tion.jda.api.events.guild.GuildUnavailableEvent;
 import net.dv8tion.jda.api.events.guild.voice.GuildVoiceDeafenEvent;
 import net.dv8tion.jda.api.events.guild.voice.GuildVoiceMuteEvent;
+import net.dv8tion.jda.api.events.guild.voice.GuildVoiceStreamEvent;
 import net.dv8tion.jda.api.events.guild.voice.GuildVoiceSuppressEvent;
 import net.dv8tion.jda.api.events.guild.voice.GuildVoiceUpdateEvent;
 import net.dv8tion.jda.api.events.session.SessionDisconnectEvent;
@@ -22,21 +23,26 @@ import java.util.Map;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 
 public final class VoiceXpScheduler extends ListenerAdapter {
     private static final Logger logger = LoggerFactory.getLogger(VoiceXpScheduler.class);
     static final int PERIOD_MINUTES = 5;
 
+    /** Attribution d'une période complète, avec les conditions dans lesquelles elle s'est déroulée. */
+    @FunctionalInterface
+    interface Award {
+        void accept(AudioChannel channel, Member member, boolean solo, boolean streaming);
+    }
+
     private final BiPredicate<String, String> allowedChannel;
-    private final BiConsumer<AudioChannel, Member> award;
+    private final Award award;
     private final ScheduledThreadPoolExecutor executor;
     private final Map<VoiceMember, Period> periods = new HashMap<>();
 
     public VoiceXpScheduler(XpAwardService awarder) {
         this((guildId, channelId) -> awarder.allowedChannel(guildId, "voice", channelId),
-                (channel, member) -> awarder.awardVoice(channel.getGuild(), member, channel.getId()),
+                (channel, member, solo, streaming) -> awarder.awardVoice(channel.getGuild(), member, channel.getId(), solo, streaming),
                 new ScheduledThreadPoolExecutor(1, task -> {
                     Thread thread = new Thread(task, "gachamelia-voice-xp");
                     thread.setDaemon(true);
@@ -44,7 +50,7 @@ public final class VoiceXpScheduler extends ListenerAdapter {
                 }));
     }
 
-    VoiceXpScheduler(BiPredicate<String, String> allowedChannel, BiConsumer<AudioChannel, Member> award,
+    VoiceXpScheduler(BiPredicate<String, String> allowedChannel, Award award,
                      ScheduledThreadPoolExecutor executor) {
         this.allowedChannel = allowedChannel;
         this.award = award;
@@ -74,6 +80,11 @@ public final class VoiceXpScheduler extends ListenerAdapter {
 
     @Override
     public synchronized void onGuildVoiceDeafen(@Nonnull GuildVoiceDeafenEvent event) {
+        updateMember(event.getMember());
+    }
+
+    @Override
+    public synchronized void onGuildVoiceStream(@Nonnull GuildVoiceStreamEvent event) {
         updateMember(event.getMember());
     }
 
@@ -139,9 +150,10 @@ public final class VoiceXpScheduler extends ListenerAdapter {
             entry.getValue().task.cancel(false);
             return true;
         });
+        boolean solo = isSolo(channel);
         for (Member member : eligible) {
             var key = VoiceMember.from(member);
-            periods.computeIfAbsent(key, ignored -> schedule(channel, member, key));
+            periods.computeIfAbsent(key, ignored -> schedule(channel, member, key)).observe(solo, isStreaming(member));
         }
     }
 
@@ -149,8 +161,20 @@ public final class VoiceXpScheduler extends ListenerAdapter {
         if (!allowedChannel.test(channel.getGuild().getId(), channel.getId())) {
             return List.of();
         }
-        var humans = channel.getMembers().stream().filter(member -> !member.getUser().isBot()).toList();
-        return humans.size() < 2 ? List.of() : humans.stream().filter(VoiceXpScheduler::hasOpenAudio).toList();
+        return humans(channel).stream().filter(VoiceXpScheduler::hasOpenAudio).toList();
+    }
+
+    private static List<Member> humans(AudioChannel channel) {
+        return channel.getMembers().stream().filter(member -> !member.getUser().isBot()).toList();
+    }
+
+    private static boolean isSolo(AudioChannel channel) {
+        return humans(channel).size() < 2;
+    }
+
+    private static boolean isStreaming(Member member) {
+        var state = member.getVoiceState();
+        return state != null && state.isStream();
     }
 
     static boolean hasOpenAudio(Member member) {
@@ -159,7 +183,7 @@ public final class VoiceXpScheduler extends ListenerAdapter {
     }
 
     private Period schedule(AudioChannel channel, Member member, VoiceMember key) {
-        var period = new Period(channel.getIdLong());
+        var period = new Period(channel.getIdLong(), isStreaming(member));
         period.task = executor.schedule(() -> completePeriod(channel, member, key, period), PERIOD_MINUTES, TimeUnit.MINUTES);
         return period;
     }
@@ -171,9 +195,14 @@ public final class VoiceXpScheduler extends ListenerAdapter {
         if (member.getJDA().getStatus() != JDA.Status.CONNECTED || !eligibleMembers(channel).contains(member)) {
             return;
         }
-        periods.put(key, schedule(channel, member, key));
+        period.observe(isSolo(channel), isStreaming(member));
+        var next = schedule(channel, member, key);
+        next.observe(isSolo(channel), isStreaming(member));
+        periods.put(key, next);
+        boolean solo = period.solo;
+        boolean streaming = period.streaming;
         // A failed HTTP response can follow a committed gain. Each observed period is submitted only once.
-        Thread.startVirtualThread(() -> award.accept(channel, member));
+        Thread.startVirtualThread(() -> award.accept(channel, member, solo, streaming));
     }
 
     private void clearGuild(long guildId) {
@@ -200,9 +229,19 @@ public final class VoiceXpScheduler extends ListenerAdapter {
     private static final class Period {
         private final long channelId;
         private ScheduledFuture<?> task;
+        // Une période garde la condition la moins favorable observée : arriver à la dernière minute
+        // ne change pas le gain, et le bonus de stream demande un partage sur toute la durée.
+        private boolean solo;
+        private boolean streaming;
 
-        private Period(long channelId) {
+        private Period(long channelId, boolean streaming) {
             this.channelId = channelId;
+            this.streaming = streaming;
+        }
+
+        private void observe(boolean aloneNow, boolean streamingNow) {
+            solo |= aloneNow;
+            streaming &= streamingNow;
         }
     }
 }
