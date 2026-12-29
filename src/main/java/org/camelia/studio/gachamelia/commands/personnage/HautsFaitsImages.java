@@ -51,7 +51,7 @@ final class HautsFaitsImages {
     private HautsFaitsImages() {
     }
 
-    /** @param channelName nom affichable d'un salon à partir de son identifiant */
+    /** @param channelName nom affichable d'un salon à partir de son identifiant, null s'il est masqué */
     static List<Table> render(ProgressionRecordsEnvelope records, Function<String, String> channelName) {
         List<Table> tables = new ArrayList<>();
         ProgressionRecordsEnvelope.Stats stats = records.stats();
@@ -117,14 +117,16 @@ final class HautsFaitsImages {
         StringBuilder description = new StringBuilder("Salons les plus généreux.");
         for (int index = 0; index < channels.size(); index++) {
             ProgressionRecordsEnvelope.Channel channel = channels.get(index);
-            String name = "#" + channelName.apply(channel.channelId());
+            String visible = channelName.apply(channel.channelId());
+            String name = visible == null ? null : "#" + visible;
             rows.add(new Ranked(index + 1, name, channel.xp()));
-            description.append(' ').append(index + 1).append(". ").append(name).append(" : ")
+            description.append(' ').append(index + 1).append(". ").append(name == null ? "salon masqué" : name).append(" : ")
                     .append(HautsFaitsCommand.number(channel.xp())).append(" XP.");
         }
         return ranking("salons.png", "Salons les plus généreux", description.toString(), rows);
     }
 
+    /** @param name null pour un nom à caviarder */
     private record Ranked(int position, String name, long xp) {
     }
 
@@ -142,7 +144,11 @@ final class HautsFaitsImages {
                     rule(g, row);
                 }
                 medal(g, ranked.position(), 62, row + 27);
-                text(g, fit(g, ranked.name(), 27, 430), 100, row + 36, 27, false, TEXT, Align.LEFT);
+                if (ranked.name() == null) {
+                    redaction(g, 100, row + 14, ranked.position());
+                } else {
+                    text(g, fit(g, ranked.name(), 27, 430), 100, row + 36, 27, false, TEXT, Align.LEFT);
+                }
                 text(g, HautsFaitsCommand.number(ranked.xp()) + " XP", 750, row + 36, 28, true, TEXT, Align.RIGHT);
             }
         });
@@ -292,6 +298,12 @@ final class HautsFaitsImages {
             shortened = shortened.substring(0, shortened.offsetByCodePoints(shortened.length(), -1));
         }
         return shortened + "…";
+    }
+
+    /** Barre de caviardage : sa largeur dépend du rang seul, pour ne rien dire du nom. */
+    private static void redaction(Graphics2D g, int x, int y, int position) {
+        g.setColor(DIM);
+        g.fillRoundRect(x, y, 210 - position % 3 * 30, 26, 8, 8);
     }
 
     private static void rule(Graphics2D g, int y) {
