@@ -31,6 +31,21 @@ class GachameliaApiClientTest {
     }
 
     @Test
+    void getCatalogueIgnoresFieldsAddedByTheBackoffice() {
+        CapturingTransport transport = new CapturingTransport(
+                token("token-1"),
+                new ApiTransportResponse(200, """
+                        {"added_later":true,"catalogue":{"ranks":[],"roles":[],"stats":[],"elements":[],"progression":{
+                          "message_xp":7,"voice_xp":15,"voice_solo_xp":3,"voice_stream_bonus_xp":5,"voice_interval_minutes":5}}}
+                        """)
+        );
+
+        var catalogue = client(transport).getCatalogue("guild-1").catalogue();
+
+        assertThat(catalogue.progression().voiceXp()).isEqualTo(15);
+    }
+
+    @Test
     void ensureUserSendsExactlyEmptyObject() {
         CapturingTransport transport = new CapturingTransport(
                 token("token-1"),
